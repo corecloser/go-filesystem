@@ -45,6 +45,23 @@ cache, err := app.Cache()   // also State, Config and Runtime
 It names a directory and creates none: making it, with the mode its content
 calls for, is the caller's.
 
+## flock
+
+`flock` locks a lock file between processes, exclusively or shared, with one
+contract on Linux, macOS and Windows.
+
+```go
+import "github.com/forkcloser/go-filesystem/flock"
+
+lock, err := flock.Exclusive(path) // waits; TryExclusive does not
+// ...
+err = lock.Unlock()
+```
+
+A lock file is a file the caller makes, and it is the lock and nothing else:
+`flock` creates no file and removes none, and a path that holds no regular file
+fails the same way on every platform.
+
 ## iox
 
 `iox.ReadSeeker` is a buffered `io.ReadSeeker`, which `bufio` does not have.

@@ -45,6 +45,10 @@ cache, err := app.Cache()   // also State, Config and Runtime
 It names a directory and creates none: making it, with the mode its content
 calls for, is the caller's.
 
+`dirs.HomeDir` is the user's home directory. A process without one, as a
+service account's or a bare container's, gets `dirs.ErrNoHome`, from it and
+from every directory that is under the home directory.
+
 ## flock
 
 `flock` locks a lock file between processes, exclusively or shared, with one

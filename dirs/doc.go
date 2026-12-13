@@ -10,5 +10,6 @@
 // and creating it, with the mode its content calls for, is the caller's.
 // The XDG specification asks for 0700 where it speaks of one.
 //
-// The user's home directory itself is os.UserHomeDir.
+// [HomeDir] is the user's home directory itself. A process without one has
+// no directory under it either, and each is then [ErrNoHome].
 package dirs

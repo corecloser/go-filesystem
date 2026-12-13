@@ -54,6 +54,8 @@ func homeVariable() string {
 type place struct {
 	path    string
 	missing bool
+	// homeless says that what is missing is the home directory.
+	homeless bool
 }
 
 // under is name in base, when there is a base.
@@ -77,7 +79,7 @@ func variable(name string) place {
 func home() place {
 	dir, err := os.UserHomeDir()
 
-	return place{path: dir, missing: err != nil}
+	return place{path: dir, missing: err != nil, homeless: err != nil}
 }
 
 // shared is the application's place in a temporary directory every user

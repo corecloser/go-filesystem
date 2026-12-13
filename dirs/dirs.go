@@ -17,6 +17,12 @@ const (
 	osWindows = "windows"
 )
 
+// ErrNoHome is the error of a process without a home directory, as a service
+// account's or a bare container's: the machine's doing, not the program's.
+// It comes with os.UserHomeDir's own error, from HomeDir and from every
+// directory that is under the home directory.
+var ErrNoHome = errors.New("dirs: no home directory")
+
 // errNoName is the error of an App that For did not make.
 var errNoName = errors.New("dirs: an App without a name; For makes one")
 
@@ -38,6 +44,17 @@ func For(name string) (App, error) {
 	}
 
 	return App{name: name}, nil
+}
+
+// HomeDir returns the user's home directory, as os.UserHomeDir has it: $HOME
+// on Unix, %USERPROFILE% on Windows. Without one the error is ErrNoHome.
+func HomeDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNoHome, err)
+	}
+
+	return home, nil
 }
 
 // Data returns the directory for the application's own data, which is not
@@ -210,12 +227,11 @@ func absolute(variable string) (string, bool) {
 	return dir, filepath.IsAbs(dir)
 }
 
-// underHome is the path under the user's home directory. A process without
-// one, as a service account's or a bare container's, is an error.
+// underHome is the path under the user's home directory, or HomeDir's error.
 func underHome(elem ...string) (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := HomeDir()
 	if err != nil {
-		return "", fmt.Errorf("dirs: %w", err)
+		return "", err
 	}
 
 	return filepath.Join(append([]string{home}, elem...)...), nil

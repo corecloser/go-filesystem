@@ -74,9 +74,40 @@ func check(t *testing.T, app dirs.App, what string) {
 		switch {
 		case want[name].missing && err == nil:
 			t.Errorf("%s: %s = %q, want an error: what it needs is not in the environment", what, name, got)
+		case want[name].missing && errors.Is(err, dirs.ErrNoHome) != want[name].homeless:
+			t.Errorf("%s: %s: %v; is ErrNoHome: %t, and the home directory is what is missing: %t",
+				what, name, err, !want[name].homeless, want[name].homeless)
 		case !want[name].missing && (err != nil || got != want[name].path):
 			t.Errorf("%s: %s = %q, %v; want %q", what, name, got, err, want[name].path)
 		}
+	}
+}
+
+// TestHomeDir: the home directory is the one os.UserHomeDir gives, and a
+// process without one is told so by ErrNoHome, with what os said of it.
+//
+//nolint:paralleltest // sets the process's environment
+func TestHomeDir(t *testing.T) {
+	there := filepath.Join(t.TempDir(), "home")
+
+	for state, value := range map[string]*string{"a home": &there, "no home": nil} {
+		t.Run(state, func(t *testing.T) {
+			set(t, homeVariable(), value)
+
+			want, osErr := os.UserHomeDir()
+			got, err := dirs.HomeDir()
+
+			switch {
+			case osErr == nil && (err != nil || got != want):
+				t.Errorf("HomeDir = %q, %v; want %q", got, err, want)
+			case osErr != nil && (got != "" || !errors.Is(err, dirs.ErrNoHome) || !strings.Contains(err.Error(), osErr.Error())):
+				t.Errorf("HomeDir = %q, %v; want ErrNoHome saying %q", got, err, osErr)
+			}
+
+			if value != nil && got != *value {
+				t.Errorf("HomeDir = %q, want the variable's %q", got, *value)
+			}
+		})
 	}
 }
 

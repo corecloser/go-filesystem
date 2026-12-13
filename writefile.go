@@ -1,8 +1,3 @@
-// Adapted from AtomicWriteFile in github.com/containerd/continuity,
-// Copyright The containerd Authors, under the Apache License, Version 2.0,
-// which is in the LICENSE-containerd file. Changed from it: the file is
-// created with its mode, the directory is flushed, and the rename is xos's.
-
 package filesystem
 
 import (

@@ -1,0 +1,222 @@
+package dirs
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+
+	"github.com/forkcloser/go-filesystem/pathcheck"
+)
+
+const (
+	osDarwin  = "darwin"
+	osIOS     = "ios"
+	osWindows = "windows"
+)
+
+// errNoName is the error of an App that For did not make.
+var errNoName = errors.New("dirs: an App without a name; For makes one")
+
+// App is an application's name, and through it the directories that are the
+// application's own. For makes one; the zero App names no application, and
+// each of its directories is an error.
+type App struct {
+	name string
+}
+
+// For returns the App of the application called name, which names each of
+// its directories: it is their last component, but for Cache on Windows,
+// <name>\cache, and for Runtime in a temporary directory every user shares,
+// <name>-<uid>. A name that is not a path component the platform takes, as
+// pathcheck.ValidateComponent holds it, is that function's error.
+func For(name string) (App, error) {
+	if err := pathcheck.ValidateComponent(name); err != nil {
+		return App{}, fmt.Errorf("dirs: application name %q: %w", name, err)
+	}
+
+	return App{name: name}, nil
+}
+
+// Data returns the directory for the application's own data, which is not
+// the user's documents and cannot be made again.
+//
+// On Linux: $XDG_DATA_HOME/<name> (defaults to ~/.local/share/<name>)
+// On macOS: ~/Library/Application Support/<name>
+// On Windows: %LOCALAPPDATA%\<name> (defaults to %USERPROFILE%\AppData\Local\<name>).
+func (a App) Data() (string, error) {
+	return a.within(dataBase())
+}
+
+// State returns the directory for state: what persists between runs and is
+// not worth carrying to another machine, as a history, a log or what was
+// open.
+//
+// macOS and Windows have no place of their own for state, so there it is
+// Data's directory: a file name used in both lands in one directory.
+//
+// On Linux: $XDG_STATE_HOME/<name> (defaults to ~/.local/state/<name>)
+// On macOS: ~/Library/Application Support/<name> (the same as Data)
+// On Windows: %LOCALAPPDATA%\<name> (the same as Data).
+func (a App) State() (string, error) {
+	switch runtime.GOOS {
+	case osDarwin, osIOS, osWindows:
+		return a.within(dataBase())
+	default:
+		return a.within(xdg("XDG_STATE_HOME", ".local", "state"))
+	}
+}
+
+// Config returns the directory for the user's configuration of the
+// application.
+//
+// On Linux: $XDG_CONFIG_HOME/<name> (defaults to ~/.config/<name>)
+// On macOS: ~/Library/Application Support/<name> (the same as Data)
+// On Windows: %APPDATA%\<name>, the roaming profile; without %APPDATA% it is
+// an error.
+func (a App) Config() (string, error) {
+	switch runtime.GOOS {
+	case osDarwin, osIOS:
+		return a.within(dataBase())
+	case osWindows:
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", fmt.Errorf("dirs: %w", err)
+		}
+
+		return a.within(base, nil)
+	default:
+		return a.within(xdg("XDG_CONFIG_HOME", ".config"))
+	}
+}
+
+// Cache returns the directory for what the application can make or fetch
+// again, and may lose at any time.
+//
+// On Linux: $XDG_CACHE_HOME/<name> (defaults to ~/.cache/<name>)
+// On macOS: ~/Library/Caches/<name>
+// On Windows: %LOCALAPPDATA%\<name>\cache, inside Data's directory.
+func (a App) Cache() (string, error) {
+	switch runtime.GOOS {
+	case osDarwin, osIOS:
+		return a.within(underHome("Library", "Caches"))
+	case osWindows:
+		data, err := a.within(dataBase())
+		if err != nil {
+			return "", err
+		}
+
+		return filepath.Join(data, "cache"), nil
+	default:
+		return a.within(xdg("XDG_CACHE_HOME", ".cache"))
+	}
+}
+
+// Runtime returns the directory for what lives as long as the session does:
+// a socket, a lock, a process's identifier.
+//
+// On Linux: $XDG_RUNTIME_DIR/<name>, a directory of the user's alone; without
+// that variable, <name>-<uid> in the temporary directory, <uid> being
+// os.Geteuid's.
+// On macOS: <name> in $TMPDIR, which the system sets to a directory of the
+// user's own; without that variable, <name>-<uid> in /tmp.
+// On Windows: <name> in the user's temporary directory.
+//
+// <name>-<uid> is a name of the user's own in a directory every user shares,
+// where another user can still make it first. Every process that uses it
+// checks first, with os.Lstat, that it is a directory of the user's own that
+// nobody else may write: the one that creates it, and as much the one that
+// only opens what is in it, which would otherwise dial another user's socket.
+func (a App) Runtime() (string, error) {
+	switch runtime.GOOS {
+	case osWindows:
+		return a.within(os.TempDir(), nil)
+	case osDarwin, osIOS:
+		if os.Getenv("TMPDIR") != "" {
+			return a.within(os.TempDir(), nil)
+		}
+
+		return a.shared()
+	default:
+		if dir, ok := absolute("XDG_RUNTIME_DIR"); ok {
+			return a.within(dir, nil)
+		}
+
+		return a.shared()
+	}
+}
+
+// shared is the application's directory in a temporary directory every user
+// shares: one component, so that the path returned is the entry to check
+// there, and the user's by its name, or the second user of an application
+// finds the first one's directory at their own path.
+func (a App) shared() (string, error) {
+	dir, err := a.within(os.TempDir(), nil)
+	if err != nil {
+		return "", err
+	}
+
+	return dir + "-" + strconv.Itoa(os.Geteuid()), nil
+}
+
+// within is the application's directory in base, or the error base came with.
+func (a App) within(base string, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+
+	if a.name == "" {
+		return "", errNoName
+	}
+
+	return filepath.Join(base, a.name), nil
+}
+
+// dataBase is where applications keep their data.
+func dataBase() (string, error) {
+	switch runtime.GOOS {
+	case osDarwin, osIOS:
+		return underHome("Library", "Application Support")
+	case osWindows:
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			return local, nil
+		}
+
+		return underHome("AppData", "Local")
+	default:
+		return xdg("XDG_DATA_HOME", ".local", "share")
+	}
+}
+
+// xdg is an XDG base directory: the variable's when it counts, the default
+// under the home directory otherwise.
+func xdg(variable string, fallback ...string) (string, error) {
+	if dir, ok := absolute(variable); ok {
+		return dir, nil
+	}
+
+	return underHome(fallback...)
+}
+
+// absolute returns an XDG variable's value when the spec lets it count: "All
+// paths set in these environment variables must be absolute. If an
+// implementation encounters a relative path in any of these variables it
+// should consider the path invalid and ignore it" (XDG Base Directory 0.8).
+func absolute(variable string) (string, bool) {
+	dir := os.Getenv(variable)
+
+	return dir, filepath.IsAbs(dir)
+}
+
+// underHome is the path under the user's home directory. A process without
+// one, as a service account's or a bare container's, is an error.
+func underHome(elem ...string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("dirs: %w", err)
+	}
+
+	return filepath.Join(append([]string{home}, elem...)...), nil
+}

@@ -27,6 +27,24 @@ It replaces a file that readers hold open, on Windows too when they opened it
 through [xos](https://github.com/forkcloser/go-xos). The name holds a new file
 after every write, so a symbolic link there is replaced, not written through.
 
+## dirs
+
+`dirs` says where an application keeps its files, by the platform's own
+convention: the XDG base directories on Linux, `~/Library` on macOS, `AppData`
+on Windows.
+
+```go
+import "github.com/forkcloser/go-filesystem/dirs"
+
+app, err := dirs.For("myapp")
+// ...
+data, err := app.Data()     // ~/.local/share/myapp, ~/Library/Application Support/myapp, ...
+cache, err := app.Cache()   // also State, Config and Runtime
+```
+
+It names a directory and creates none: making it, with the mode its content
+calls for, is the caller's.
+
 ## iox
 
 `iox.ReadSeeker` is a buffered `io.ReadSeeker`, which `bufio` does not have.

@@ -3,6 +3,30 @@
 What a program needs on a filesystem and the standard library leaves to it, the
 same on Linux, macOS and Windows.
 
+## WriteFile
+
+`filesystem.WriteFile` is `os.WriteFile` made atomic: it writes a temporary
+file beside the name, flushes it, and renames it over the name. A reader sees
+the old content or the new, never part of one, and a write that fails before
+the rename leaves the name as it was.
+
+A write that returned survives a crash where the directory can be flushed
+after the rename. It is not on Windows, nor in a directory the process may not
+read, nor on a filesystem with no flush for a directory: there the data is
+flushed and the rename is not, and a crash may bring the old content back.
+When the flush of the directory fails, the write fails with the name already
+holding the data.
+
+```go
+import "github.com/forkcloser/go-filesystem"
+
+err := filesystem.WriteFile(path, data, 0o600)
+```
+
+It replaces a file that readers hold open, on Windows too when they opened it
+through [xos](https://github.com/forkcloser/go-xos). The name holds a new file
+after every write, so a symbolic link there is replaced, not written through.
+
 ## pathcheck
 
 `pathcheck` says whether a path, or one name in it, is one a filesystem entry

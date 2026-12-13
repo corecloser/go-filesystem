@@ -27,6 +27,21 @@ It replaces a file that readers hold open, on Windows too when they opened it
 through [xos](https://github.com/forkcloser/go-xos). The name holds a new file
 after every write, so a symbolic link there is replaced, not written through.
 
+## iox
+
+`iox.ReadSeeker` is a buffered `io.ReadSeeker`, which `bufio` does not have.
+It serves small reads from its buffer and keeps the buffer across a small
+forward seek, which is how a decoder walks a file.
+
+```go
+import "github.com/forkcloser/go-filesystem/iox"
+
+file, err := os.Open(path)
+// ...
+stream := iox.NewReadSeeker(file)
+defer stream.Close() // closes the file
+```
+
 ## pathcheck
 
 `pathcheck` says whether a path, or one name in it, is one a filesystem entry

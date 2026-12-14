@@ -57,7 +57,8 @@ func set(t *testing.T, name string, value *string) {
 // directories are an App's, by name.
 func directories(app dirs.App) map[string]func() (string, error) {
 	return map[string]func() (string, error){
-		"Data": app.Data, "State": app.State, "Config": app.Config, "Cache": app.Cache, "Runtime": app.Runtime,
+		"Data": app.Data, "State": app.State, "Config": app.Config, "Cache": app.Cache, "Logs": app.Logs,
+		"Runtime": app.Runtime,
 	}
 }
 
@@ -240,8 +241,9 @@ func TestZeroApp(t *testing.T) {
 	}
 }
 
-// TestName: each directory ends with the application's name, but for the
-// cache on Windows, which is a directory inside the data's.
+// TestName: each directory has the application's name in it: at its end, or
+// one component before for the cache on Windows and the logs off macOS,
+// which are directories inside the data's and the state's.
 //
 //nolint:paralleltest // sets the process's environment
 func TestName(t *testing.T) {

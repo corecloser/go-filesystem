@@ -4,7 +4,7 @@
 //
 // An [App] is made from the application's name, once, and gives each
 // directory by its purpose: [App.Data], [App.State], [App.Config],
-// [App.Cache], [App.Runtime].
+// [App.Cache], [App.Logs], [App.Runtime].
 //
 // dirs names a directory and touches nothing: the directory may not exist,
 // and creating it, with the mode its content calls for, is the caller's.
@@ -12,4 +12,8 @@
 //
 // [HomeDir] is the user's home directory itself. A process without one has
 // no directory under it either, and each is then [ErrNoHome].
+//
+// Temporary files have no directory here: os.MkdirTemp and os.CreateTemp
+// make an entry of the program's own, where a path built in the temporary
+// directory every user shares is one another user can make first.
 package dirs

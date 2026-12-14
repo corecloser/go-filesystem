@@ -39,7 +39,7 @@ import "github.com/forkcloser/go-filesystem/dirs"
 app, err := dirs.For("myapp")
 // ...
 data, err := app.Data()     // ~/.local/share/myapp, ~/Library/Application Support/myapp, ...
-cache, err := app.Cache()   // also State, Config and Runtime
+cache, err := app.Cache()   // also State, Config, Logs and Runtime
 ```
 
 It names a directory and creates none: making it, with the mode its content

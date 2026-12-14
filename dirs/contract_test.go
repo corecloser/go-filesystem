@@ -22,8 +22,14 @@ package dirs_test
 //     %APPDATA%; runtime files in the temporary directory.
 //   - State, where the platform names no place for it, macOS and Windows, is
 //     the data directory.
+//   - Logs are in ~/Library/Logs on macOS ("log files for the console",
+//     which "users can also view ... using the Console app", the same
+//     guide). Elsewhere they are state, the spec's first example of it
+//     ("actions history (logs, history, recently used files, ...)"), in a
+//     "log" directory inside the application's state.
 //   - Every directory is the application's own: its last component is the
-//     application's name, but for the cache on Windows, and for runtime files
+//     application's name, but for the cache on Windows, for the logs off
+//     macOS, and for runtime files
 //     in a temporary directory every user shares, where the user's id
 //     follows the name: one component, the entry its creator checks.
 //   - A directory that needs the home directory, which is os.UserHomeDir's,
@@ -116,6 +122,7 @@ func expected(app string) map[string]place {
 		return map[string]place{
 			"Data": support, "State": support, "Config": support,
 			"Cache":   under(home, "Library", "Caches", app),
+			"Logs":    under(home, "Library", "Logs", app),
 			"Runtime": runtimeDir,
 		}
 	case "windows":
@@ -128,6 +135,7 @@ func expected(app string) map[string]place {
 			"Data": under(local, app), "State": under(local, app),
 			"Config":  under(variable("APPDATA"), app),
 			"Cache":   under(local, app, "cache"),
+			"Logs":    under(local, app, "log"),
 			"Runtime": under(temporary, app),
 		}
 	default:
@@ -141,6 +149,7 @@ func expected(app string) map[string]place {
 			"State":   under(xdgOr("XDG_STATE_HOME", ".local", "state"), app),
 			"Config":  under(xdgOr("XDG_CONFIG_HOME", ".config"), app),
 			"Cache":   under(xdgOr("XDG_CACHE_HOME", ".cache"), app),
+			"Logs":    under(xdgOr("XDG_STATE_HOME", ".local", "state"), app, "log"),
 			"Runtime": runtimeDir,
 		}
 	}

@@ -35,9 +35,10 @@ type App struct {
 
 // For returns the App of the application called name, which names each of
 // its directories: it is their last component, but for Cache on Windows,
-// <name>\cache, and for Runtime in a temporary directory every user shares,
-// <name>-<uid>. A name that is not a path component the platform takes, as
-// pathcheck.ValidateComponent holds it, is that function's error.
+// <name>\cache, for Logs off macOS, <name>/log, and for Runtime in a temporary
+// directory every user shares, <name>-<uid>. A name that is not a path
+// component the platform takes, as pathcheck.ValidateComponent holds it, is
+// that function's error.
 func For(name string) (App, error) {
 	if err := pathcheck.ValidateComponent(name); err != nil {
 		return App{}, fmt.Errorf("dirs: application name %q: %w", name, err)
@@ -128,6 +129,29 @@ func (a App) Cache() (string, error) {
 		return filepath.Join(data, "cache"), nil
 	default:
 		return a.within(xdg("XDG_CACHE_HOME", ".cache"))
+	}
+}
+
+// Logs returns the directory for the application's log files.
+//
+// macOS has a place for them, which its Console shows. Elsewhere they are
+// state, in a directory of their own inside State's: what a program keeps of
+// what it did is the first thing the XDG specification calls state.
+//
+// On Linux: $XDG_STATE_HOME/<name>/log (defaults to ~/.local/state/<name>/log)
+// On macOS: ~/Library/Logs/<name>
+// On Windows: %LOCALAPPDATA%\<name>\log, inside Data's directory.
+func (a App) Logs() (string, error) {
+	switch runtime.GOOS {
+	case osDarwin, osIOS:
+		return a.within(underHome("Library", "Logs"))
+	default:
+		state, err := a.State()
+		if err != nil {
+			return "", err
+		}
+
+		return filepath.Join(state, "log"), nil
 	}
 }
 

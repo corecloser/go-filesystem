@@ -277,6 +277,105 @@ func TestLongName(t *testing.T) {
 	}
 }
 
+// deep is a path under base that is size bytes long, in directories of up to
+// 200 bytes each.
+func deep(base string, size int) string {
+	path := base
+
+	for len(path) < size {
+		// What is left after a separator; never one byte short of the
+		// size, which no name fills.
+		step := min(size-len(path)-1, 200)
+		if size-len(path)-1-step == 1 {
+			step--
+		}
+
+		path += string(filepath.Separator) + strings.Repeat("d", step)
+	}
+
+	return path
+}
+
+// TestLongPath: a path as long as os.WriteFile writes is written, though it
+// leaves no room for the path of a temporary file beside it. On the path
+// way the temporary file's path is up to 15 bytes longer than the target's,
+// and the longest 15 are refused.
+func TestLongPath(t *testing.T) {
+	t.Parallel()
+
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// writes says whether os.WriteFile writes a one-byte name at a path
+	// of size bytes, and where.
+	writes := func(size int) (string, bool) {
+		dir := deep(base, size-2)
+		if os.MkdirAll(dir, 0o755) != nil {
+			return "", false
+		}
+
+		path := filepath.Join(dir, "a")
+		if os.WriteFile(path, []byte("os"), 0o644) != nil {
+			return "", false
+		}
+
+		return path, os.Remove(path) == nil
+	}
+
+	// The longest path it writes, searched for between one it does and
+	// one no system here takes.
+	shortest, longest := len(base)+8, 40000
+	if _, ok := writes(shortest); !ok {
+		t.Fatalf("os.WriteFile does not write a path of %d bytes", shortest)
+	}
+
+	for longest-shortest > 1 {
+		middle := (shortest + longest) / 2
+		if _, ok := writes(middle); ok {
+			shortest = middle
+		} else {
+			longest = middle
+		}
+	}
+
+	// On Windows the temporary file goes by its path, which is 15 bytes
+	// longer than this target's: the longest 15 are not written there.
+	written := shortest
+	if runtime.GOOS == "windows" {
+		written -= 15
+	}
+
+	for size := written - 20; size <= written; size++ {
+		path, ok := writes(size)
+		if !ok {
+			t.Fatalf("os.WriteFile writes a path of %d bytes and not one of %d", shortest, size)
+		}
+
+		for _, content := range []string{"new", "replaced"} {
+			if err = filesystem.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatalf(
+					"a path of %d bytes, the longest os.WriteFile writes being %d and the longest held to %d, writing %q: %v",
+					size,
+					shortest,
+					written,
+					content,
+					err,
+				)
+			}
+
+			if got := take(path); string(got.data) != content {
+				t.Fatalf("a path of %d bytes holds %q, want %q", size, got.data, content)
+			}
+		}
+
+		if left := strays(filepath.Dir(path), "a", map[string]bool{}); len(left) != 0 {
+			t.Fatalf("a path of %d bytes: left %v behind", size, left)
+		}
+	}
+}
+
 // TestSymbolicLink: a name that is a symbolic link becomes the file written,
 // and what it pointed to is left as it was.
 func TestSymbolicLink(t *testing.T) {

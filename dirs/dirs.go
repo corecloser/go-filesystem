@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 const (

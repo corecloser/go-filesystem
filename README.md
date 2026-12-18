@@ -18,13 +18,13 @@ When the flush of the directory fails, the write fails with the name already
 holding the data.
 
 ```go
-import "github.com/forkcloser/go-filesystem"
+import "go.farcloser.world/filesystem"
 
 err := filesystem.WriteFile(path, data, 0o600)
 ```
 
 It replaces a file that readers hold open, on Windows too when they opened it
-through [xos](https://github.com/forkcloser/go-xos). The name holds a new file
+through [xos](https://github.com/corecloser/go-xos). The name holds a new file
 after every write, so a symbolic link there is replaced, not written through.
 
 ## dirs
@@ -34,7 +34,7 @@ convention: the XDG base directories on Linux, `~/Library` on macOS, `AppData`
 on Windows.
 
 ```go
-import "github.com/forkcloser/go-filesystem/dirs"
+import "go.farcloser.world/filesystem/dirs"
 
 app, err := dirs.For("myapp")
 // ...
@@ -55,7 +55,7 @@ from every directory that is under the home directory.
 contract on Linux, macOS and Windows.
 
 ```go
-import "github.com/forkcloser/go-filesystem/flock"
+import "go.farcloser.world/filesystem/flock"
 
 lock, err := flock.Exclusive(path) // waits; TryExclusive does not
 // ...
@@ -73,7 +73,7 @@ It serves small reads from its buffer and keeps the buffer across a small
 forward seek, which is how a decoder walks a file.
 
 ```go
-import "github.com/forkcloser/go-filesystem/iox"
+import "go.farcloser.world/filesystem/iox"
 
 file, err := os.Open(path)
 // ...
@@ -89,7 +89,7 @@ names, the encoding. Every platform's rules are available on every platform,
 so a program on macOS can refuse a name Windows would not take.
 
 ```go
-import "github.com/forkcloser/go-filesystem/pathcheck"
+import "go.farcloser.world/filesystem/pathcheck"
 
 err := pathcheck.ValidateComponent(name)         // for the running platform
 err = pathcheck.Windows().Validate(`C:\dir\nul`) // refused: a reserved name

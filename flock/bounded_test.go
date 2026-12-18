@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forkcloser/go-filesystem/flock"
+	"go.farcloser.world/filesystem/flock"
 )
 
 // call is one step: lock holder slot (exclusive or not, blocking or trying),

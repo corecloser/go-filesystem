@@ -13,9 +13,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/forkcloser/go-xos"
+	"go.farcloser.world/xos"
 
-	"github.com/forkcloser/go-filesystem"
+	"go.farcloser.world/filesystem"
 )
 
 // start is a state a write starts from.

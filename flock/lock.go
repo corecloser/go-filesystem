@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/forkcloser/go-xos"
+	"go.farcloser.world/xos"
 )
 
 // Lock is a lock held on a lock file, from the call that returned it until

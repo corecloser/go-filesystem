@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/forkcloser/go-filesystem/flock"
+	"go.farcloser.world/filesystem/flock"
 )
 
 // everyCall is each call that takes a lock on path, by name, as its error:

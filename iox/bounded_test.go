@@ -15,7 +15,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/forkcloser/go-filesystem/iox"
+	"go.farcloser.world/filesystem/iox"
 )
 
 var (

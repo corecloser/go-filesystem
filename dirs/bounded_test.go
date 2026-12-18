@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem/dirs"
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/dirs"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 const appName = "dirs-test"

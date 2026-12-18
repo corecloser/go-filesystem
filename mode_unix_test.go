@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem"
+	"go.farcloser.world/filesystem"
 )
 
 // testUmask is the process's umask for the run, so that what a mode is

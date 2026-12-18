@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 // atoms are the characters of every class the contract names.

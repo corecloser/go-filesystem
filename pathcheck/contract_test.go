@@ -15,7 +15,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 // contract is one platform's rules, next to the Platform held to them.

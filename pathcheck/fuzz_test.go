@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 func FuzzValidateComponent(f *testing.F) {

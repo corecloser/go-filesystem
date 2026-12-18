@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 // TestPackageFunctionsUseNative checks that the package-level functions, which

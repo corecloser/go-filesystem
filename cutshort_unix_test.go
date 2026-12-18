@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem"
+	"go.farcloser.world/filesystem"
 )
 
 // cutShortEnv names, for the child TestWriteCutShort starts, the path it

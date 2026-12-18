@@ -72,5 +72,5 @@ golangci:
         rules:
           main:
             allow:
-              - github.com/forkcloser/go-xos
+              - go.farcloser.world/xos
               - golang.org/x/sys/windows

@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/forkcloser/go-filesystem/pathcheck"
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 func TestNative(t *testing.T) {

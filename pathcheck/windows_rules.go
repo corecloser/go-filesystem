@@ -2,23 +2,27 @@ package pathcheck
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // See https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
-var (
-	windowsKeywords = regexp.MustCompile(`(?i)^(con|prn|nul|aux|com[1-9¹²³]|lpt[1-9¹²³])([.].*)?$`)
-	windowsReserved = regexp.MustCompile(`[\x{0}-\x{1f}<>:"/\\|?*]`)
+const (
+	// windowsReserved are the characters no name holds, with the control
+	// characters.
+	windowsReserved = `<>:"/\|?*`
+	// windowsPortNumbers are what follows COM or LPT in a device's name: the
+	// superscript digits count as digits there.
+	windowsPortNumbers = "123456789¹²³"
 )
 
 func validateWindows(component string) error {
-	if windowsReserved.MatchString(component) {
-		return fmt.Errorf("%w: %q (%q)", errForbiddenChars, component, windowsReserved)
+	if strings.ContainsFunc(component, isWindowsReserved) {
+		return fmt.Errorf("%w: %q (a control character, or one of %s)", errForbiddenChars, component, windowsReserved)
 	}
 
-	if windowsKeywords.MatchString(component) {
-		return fmt.Errorf("%w: %q (%q)", errForbiddenKeywords, component, windowsKeywords)
+	if isWindowsDevice(component) {
+		return fmt.Errorf("%w: %q (a device's name)", errForbiddenKeywords, component)
 	}
 
 	if strings.HasSuffix(component, ".") || strings.HasSuffix(component, " ") {
@@ -26,6 +30,32 @@ func validateWindows(component string) error {
 	}
 
 	return nil
+}
+
+func isWindowsReserved(r rune) bool {
+	return r < ' ' || strings.ContainsRune(windowsReserved, r)
+}
+
+// isWindowsDevice reports a device's name, in any case, alone or before an
+// extension: CON, PRN, NUL, AUX, and COM or LPT with its number. Windows
+// opens the device for "nul.txt" as it does for "nul".
+func isWindowsDevice(component string) bool {
+	name, _, _ := strings.Cut(component, ".")
+
+	for _, device := range []string{"con", "prn", "nul", "aux"} {
+		if strings.EqualFold(name, device) {
+			return true
+		}
+	}
+
+	const port = len("com")
+	if len(name) <= port || !strings.EqualFold(name[:port], "com") && !strings.EqualFold(name[:port], "lpt") {
+		return false
+	}
+
+	number, size := utf8.DecodeRuneInString(name[port:])
+
+	return port+size == len(name) && strings.ContainsRune(windowsPortNumbers, number)
 }
 
 // socketPathMaxWindows is the maximum length of a Unix socket path on Windows.

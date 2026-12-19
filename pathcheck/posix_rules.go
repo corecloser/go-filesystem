@@ -2,21 +2,19 @@ package pathcheck
 
 import (
 	"fmt"
-	"regexp"
+	"strings"
 )
 
-var (
-	posixKeywords = regexp.MustCompile(`^\.{1,2}$`)
-	posixReserved = regexp.MustCompile(`[\x{0}/]`)
-)
+// posixReserved are the characters no name holds: NUL and the separator.
+const posixReserved = "\x00/"
 
 func validatePosix(component string) error {
-	if posixReserved.MatchString(component) {
-		return fmt.Errorf("%w: %q (%q)", errForbiddenChars, component, posixReserved)
+	if strings.ContainsAny(component, posixReserved) {
+		return fmt.Errorf("%w: %q (NUL or /)", errForbiddenChars, component)
 	}
 
-	if posixKeywords.MatchString(component) {
-		return fmt.Errorf("%w: %q (%q)", errForbiddenKeywords, component, posixKeywords)
+	if component == "." || component == ".." {
+		return fmt.Errorf("%w: %q", errForbiddenKeywords, component)
 	}
 
 	return nil

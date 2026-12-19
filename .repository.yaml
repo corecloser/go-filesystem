@@ -1,0 +1,11 @@
+description: "What a Go program needs on a filesystem beyond the standard library, the same on Linux, macOS and Windows: atomic writes, application directories, file locks, a buffered ReadSeeker and portable path checks"
+topics:
+  - atomic-write
+  - cross-platform
+  - file-locking
+  - filesystem
+  - flock
+  - go
+  - go-library
+  - golang
+  - xdg

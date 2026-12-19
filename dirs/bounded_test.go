@@ -2,12 +2,13 @@ package dirs_test
 
 // The bounded check: every directory, under every state of the variables the
 // platforms read, each one absent, empty, relative or absolute, the home
-// directory there or not, held to the contract.
+// directory there, missing or relative, held to the contract.
 
 import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ const appName = "dirs-test"
 func variables() []string {
 	return []string{
 		"XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",
-		"LOCALAPPDATA", "APPDATA", "TMPDIR",
+		"LOCALAPPDATA", "APPDATA", "TMPDIR", "TMP", "TEMP",
 	}
 }
 
@@ -54,6 +55,14 @@ func set(t *testing.T, name string, value *string) {
 	t.Setenv(name, *value)
 }
 
+// homes are what the home directory's variable can hold: a directory in
+// root, nothing at all, a relative path.
+func homes(root string) map[string]*string {
+	there, relative := filepath.Join(root, "home"), filepath.Join("relative", "home")
+
+	return map[string]*string{"a home": &there, "no home": nil, "a relative home": &relative}
+}
+
 // directories are an App's, by name.
 func directories(app dirs.App) map[string]func() (string, error) {
 	return map[string]func() (string, error){
@@ -73,6 +82,8 @@ func check(t *testing.T, app dirs.App, what string) {
 		got, err := directory()
 
 		switch {
+		case err == nil && !filepath.IsAbs(got):
+			t.Errorf("%s: %s = %q, a relative path", what, name, got)
 		case want[name].missing && err == nil:
 			t.Errorf("%s: %s = %q, want an error: what it needs is not in the environment", what, name, got)
 		case want[name].missing && errors.Is(err, dirs.ErrNoHome) != want[name].homeless:
@@ -85,13 +96,12 @@ func check(t *testing.T, app dirs.App, what string) {
 }
 
 // TestHomeDir: the home directory is the one os.UserHomeDir gives, and a
-// process without one is told so by ErrNoHome, with what os said of it.
+// process without one is told so by ErrNoHome, with what os said of it. A
+// relative path is no home directory, and the error names it.
 //
 //nolint:paralleltest // sets the process's environment
 func TestHomeDir(t *testing.T) {
-	there := filepath.Join(t.TempDir(), "home")
-
-	for state, value := range map[string]*string{"a home": &there, "no home": nil} {
+	for state, value := range homes(t.TempDir()) {
 		t.Run(state, func(t *testing.T) {
 			set(t, homeVariable(), value)
 
@@ -99,13 +109,19 @@ func TestHomeDir(t *testing.T) {
 			got, err := dirs.HomeDir()
 
 			switch {
-			case osErr == nil && (err != nil || got != want):
+			case osErr != nil:
+				if got != "" || !errors.Is(err, dirs.ErrNoHome) || !strings.Contains(err.Error(), osErr.Error()) {
+					t.Errorf("HomeDir = %q, %v; want ErrNoHome saying %q", got, err, osErr)
+				}
+			case !filepath.IsAbs(want):
+				if got != "" || !errors.Is(err, dirs.ErrNoHome) || !strings.Contains(err.Error(), strconv.Quote(want)) {
+					t.Errorf("HomeDir = %q, %v; want ErrNoHome naming %q", got, err, want)
+				}
+			case err != nil || got != want:
 				t.Errorf("HomeDir = %q, %v; want %q", got, err, want)
-			case osErr != nil && (got != "" || !errors.Is(err, dirs.ErrNoHome) || !strings.Contains(err.Error(), osErr.Error())):
-				t.Errorf("HomeDir = %q, %v; want ErrNoHome saying %q", got, err, osErr)
 			}
 
-			if value != nil && got != *value {
+			if value != nil && filepath.IsAbs(*value) && got != *value {
 				t.Errorf("HomeDir = %q, want the variable's %q", got, *value)
 			}
 		})
@@ -124,9 +140,8 @@ func TestBoundedDirectories(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	home := filepath.Join(root, "home")
 
-	for homeState, homeValue := range map[string]*string{"a home": &home, "no home": nil} {
+	for homeState, homeValue := range homes(root) {
 		for state := range states(root, "") {
 			t.Run(homeState+", every variable "+state, func(t *testing.T) {
 				set(t, homeVariable(), homeValue)

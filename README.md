@@ -49,6 +49,10 @@ calls for, is the caller's.
 service account's or a bare container's, gets `dirs.ErrNoHome`, from it and
 from every directory that is under the home directory.
 
+No directory is a relative path. An XDG variable or `%LOCALAPPDATA%` that
+holds one counts as absent; a relative home directory is no home directory,
+and a relative `%APPDATA%` or temporary directory is an error.
+
 ## flock
 
 `flock` locks a lock file between processes, exclusively or shared, with one

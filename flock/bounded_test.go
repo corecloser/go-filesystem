@@ -6,6 +6,7 @@ package flock_test
 // can fail to be placed.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,6 +43,13 @@ func calls() []call {
 	}
 
 	return all
+}
+
+// unbounded is a waiting lock given a context that never ends.
+func unbounded(take func(context.Context, string) (*flock.Lock, error)) func(string) (*flock.Lock, error) {
+	return func(path string) (*flock.Lock, error) {
+		return take(context.Background(), path)
+	}
 }
 
 // newLockFile makes a lock file in a directory of its own, and returns its
@@ -108,7 +116,7 @@ func play(t *testing.T, path string, sequence []call) {
 				take = flock.Exclusive
 			}
 
-			locks[step.slot] = grantedWithin(t, take, path, fmt.Sprintf("%+v, step %d", sequence, i))
+			locks[step.slot] = grantedWithin(t, unbounded(take), path, fmt.Sprintf("%+v, step %d", sequence, i))
 			model[step.slot] = holder{exclusive: step.exclusive}
 
 			continue
@@ -172,24 +180,28 @@ const grantLimit = 30 * time.Second
 
 // TestBoundedBlocking: for every set of holders the contract allows, and every
 // kind of blocking lock, the blocked lock is granted once every conflicting
-// holder has let go, not before: when granted, it reads how many have.
+// holder has let go, not before: when granted, it reads how many have. Under
+// a context that cannot end and under one that can, which do not wait the
+// same way.
 func TestBoundedBlocking(t *testing.T) {
 	t.Parallel()
 
 	holderSets := [][]bool{{false}, {true}, {false, false}}
 
-	for _, held := range holderSets {
-		for _, exclusive := range []bool{false, true} {
-			for _, scoped := range []bool{false, true} {
-				blockedOn(t, held, exclusive, scoped)
+	for _, ctx := range []context.Context{context.WithoutCancel(t.Context()), t.Context()} {
+		for _, held := range holderSets {
+			for _, exclusive := range []bool{false, true} {
+				for _, scoped := range []bool{false, true} {
+					blockedOn(ctx, t, held, exclusive, scoped)
+				}
 			}
 		}
 	}
 }
 
-// blockedOn holds held (true for exclusive), then takes a blocking lock and
-// releases the holders one by one.
-func blockedOn(t *testing.T, held []bool, exclusive, scoped bool) {
+// blockedOn holds held (true for exclusive), then takes a blocking lock under
+// ctx and releases the holders one by one.
+func blockedOn(ctx context.Context, t *testing.T, held []bool, exclusive, scoped bool) {
 	t.Helper()
 
 	path := newLockFile(t)
@@ -202,7 +214,12 @@ func blockedOn(t *testing.T, held []bool, exclusive, scoped bool) {
 			take = flock.Exclusive
 		}
 
-		locks[i] = grantedWithin(t, take, path, fmt.Sprintf("holders %v, lock %d", held, i))
+		locks[i] = grantedWithin(
+			t,
+			func(path string) (*flock.Lock, error) { return take(ctx, path) },
+			path,
+			fmt.Sprintf("holders %v, lock %d", held, i),
+		)
 	}
 
 	conflicting := 0
@@ -219,7 +236,7 @@ func blockedOn(t *testing.T, held []bool, exclusive, scoped bool) {
 	go func() {
 		close(started)
 
-		done <- lockBlocking(path, exclusive, scoped, func() { granted <- released.Load() })
+		done <- lockBlocking(ctx, path, exclusive, scoped, func() { granted <- released.Load() })
 	}()
 
 	// Give a lock that would be granted too early the time to be: a correct
@@ -287,14 +304,14 @@ func grantedWithin(t *testing.T, take func(string) (*flock.Lock, error), path, w
 // lockBlocking takes a blocking lock, runs granted while holding it, and lets
 // it go: through WithExclusive or WithShared when scoped, through Exclusive
 // or Shared and Unlock otherwise.
-func lockBlocking(path string, exclusive, scoped bool, granted func()) error {
+func lockBlocking(ctx context.Context, path string, exclusive, scoped bool, granted func()) error {
 	if scoped {
 		with := flock.WithShared
 		if exclusive {
 			with = flock.WithExclusive
 		}
 
-		return with(path, func() error {
+		return with(ctx, path, func() error {
 			granted()
 
 			return nil
@@ -306,7 +323,7 @@ func lockBlocking(path string, exclusive, scoped bool, granted func()) error {
 		take = flock.Exclusive
 	}
 
-	lock, err := take(path)
+	lock, err := take(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -329,7 +346,7 @@ func TestScopedLocks(t *testing.T) {
 			with = flock.WithExclusive
 		}
 
-		err := with(path, func() error {
+		err := with(t.Context(), path, func() error {
 			lock, tryErr := flock.TryExclusive(path)
 			if !errors.Is(tryErr, flock.ErrLockWouldBlock) {
 				_ = lock.Unlock()
@@ -355,8 +372,15 @@ func TestScopedLocks(t *testing.T) {
 // everyLock is each way to take a lock, by name.
 func everyLock() map[string]func(string) (*flock.Lock, error) {
 	return map[string]func(string) (*flock.Lock, error){
-		"Exclusive": flock.Exclusive, "Shared": flock.Shared,
+		"Exclusive": unbounded(flock.Exclusive), "Shared": unbounded(flock.Shared),
 		"TryExclusive": flock.TryExclusive, "TryShared": flock.TryShared,
+	}
+}
+
+// everyScope is each way to run a function under a lock, by name.
+func everyScope() map[string]func(context.Context, string, func() error) error {
+	return map[string]func(context.Context, string, func() error) error{
+		"WithExclusive": flock.WithExclusive, "WithShared": flock.WithShared,
 	}
 }
 
@@ -384,12 +408,10 @@ func TestLockFailures(t *testing.T) {
 			}
 		}
 
-		for name, with := range map[string]func(string, func() error) error{
-			"WithExclusive": flock.WithExclusive, "WithShared": flock.WithShared,
-		} {
+		for name, with := range everyScope() {
 			ran := false
 
-			err := with(refused.path, func() error {
+			err := with(t.Context(), refused.path, func() error {
 				ran = true
 
 				return nil
@@ -469,7 +491,7 @@ func TestLongName(t *testing.T) {
 		}
 	}
 
-	held, err := flock.Exclusive(first)
+	held, err := flock.Exclusive(t.Context(), first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,11 +560,11 @@ func TestRemovedWhileWaiting(t *testing.T) {
 	t.Parallel()
 
 	for name, take := range map[string]func(string) (*flock.Lock, error){
-		"Exclusive": flock.Exclusive, "Shared": flock.Shared,
+		"Exclusive": unbounded(flock.Exclusive), "Shared": unbounded(flock.Shared),
 	} {
 		path := newLockFile(t)
 
-		holder, err := flock.Exclusive(path)
+		holder, err := flock.Exclusive(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -580,11 +602,11 @@ func TestReplacedWhileWaiting(t *testing.T) {
 	t.Parallel()
 
 	for name, take := range map[string]func(string) (*flock.Lock, error){
-		"Exclusive": flock.Exclusive, "Shared": flock.Shared,
+		"Exclusive": unbounded(flock.Exclusive), "Shared": unbounded(flock.Shared),
 	} {
 		path := newLockFile(t)
 
-		holder, err := flock.Exclusive(path)
+		holder, err := flock.Exclusive(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -647,7 +669,7 @@ func TestReadOnlyLockFile(t *testing.T) {
 		}
 	}
 
-	held, err := flock.Exclusive(path)
+	held, err := flock.Exclusive(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

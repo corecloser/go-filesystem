@@ -1,10 +1,12 @@
 package flock
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"syscall"
+	"time"
 
 	"go.farcloser.world/xos"
 )
@@ -17,28 +19,33 @@ type Lock struct {
 }
 
 // Exclusive locks the lock file at path for this holder alone, waiting until
-// it can. Like every call here, it is ErrLockFail and fs.ErrNotExist when
-// there is no file at path.
-func Exclusive(path string) (*Lock, error) {
-	return acquire(path, exclusive, true)
+// it can or ctx ends. Like every call here, it is ErrLockFail and
+// fs.ErrNotExist when there is no file at path.
+//
+// ctx bounds the wait and nothing else: a lock nobody conflicts with is
+// granted whatever ctx says, and one granted is held until its Unlock. A wait
+// that ctx ends is ErrLockWouldBlock and the error of ctx.
+func Exclusive(ctx context.Context, path string) (*Lock, error) {
+	return acquire(ctx, path, exclusive, true)
 }
 
 // Shared locks the lock file at path together with every other shared
-// holder, waiting until no exclusive one is left.
-func Shared(path string) (*Lock, error) {
-	return acquire(path, shared, true)
+// holder, waiting until no exclusive one is left or ctx ends, as Exclusive
+// does.
+func Shared(ctx context.Context, path string) (*Lock, error) {
+	return acquire(ctx, path, shared, true)
 }
 
 // TryExclusive is Exclusive without the wait: ErrLockWouldBlock when another
 // holder has the lock file.
 func TryExclusive(path string) (*Lock, error) {
-	return acquire(path, exclusive, false)
+	return acquire(context.Background(), path, exclusive, false)
 }
 
 // TryShared is Shared without the wait: ErrLockWouldBlock when an exclusive
 // holder has the lock file.
 func TryShared(path string) (*Lock, error) {
-	return acquire(path, shared, false)
+	return acquire(context.Background(), path, shared, false)
 }
 
 // Unlock releases the lock. A nil Lock, or one already released, is
@@ -57,19 +64,21 @@ func (lock *Lock) Unlock() error {
 }
 
 // WithExclusive runs function while holding the exclusive lock of the lock
-// file at path, and returns its error.
-func WithExclusive(path string, function func() error) error {
-	return with(path, exclusive, function)
+// file at path, taken as Exclusive takes it, and returns its error. A lock
+// not taken runs nothing.
+func WithExclusive(ctx context.Context, path string, function func() error) error {
+	return with(ctx, path, exclusive, function)
 }
 
 // WithShared runs function while holding a shared lock of the lock file at
-// path, and returns its error.
-func WithShared(path string, function func() error) error {
-	return with(path, shared, function)
+// path, taken as Shared takes it, and returns its error. A lock not taken
+// runs nothing.
+func WithShared(ctx context.Context, path string, function func() error) error {
+	return with(ctx, path, shared, function)
 }
 
-func with(path string, kind lockKind, function func() error) (err error) {
-	lock, err := acquire(path, kind, true)
+func with(ctx context.Context, path string, kind lockKind, function func() error) (err error) {
+	lock, err := acquire(ctx, path, kind, true)
 	if err != nil {
 		return err
 	}
@@ -82,14 +91,14 @@ func with(path string, kind lockKind, function func() error) (err error) {
 }
 
 // acquire opens the lock file, which must be there, and locks it.
-func acquire(path string, kind lockKind, wait bool) (*Lock, error) {
+func acquire(ctx context.Context, path string, kind lockKind, wait bool) (*Lock, error) {
 	for {
 		file, err := open(path, kind)
 		if err != nil {
 			return nil, errors.Join(ErrLockFail, err)
 		}
 
-		if err = lockFile(file, kind, wait); err != nil {
+		if err = lockFile(ctx, file, kind, wait); err != nil {
 			err = errors.Join(err, file.Close())
 			if !errors.Is(err, ErrLockWouldBlock) {
 				err = errors.Join(ErrLockFail, err)
@@ -150,11 +159,19 @@ func open(path string, kind lockKind) (*os.File, error) {
 
 var errNotAFile = errors.New("not a regular file")
 
+// A wait that can end asks again after firstPause, then after twice as long
+// each time, up to longestPause: soon enough that a lock held briefly is
+// taken as it is freed, seldom enough that a long wait costs nothing.
+const (
+	firstPause   = time.Millisecond
+	longestPause = 16 * time.Millisecond
+)
+
 // lockFile locks file, which must be a regular file still: Unix opens a
 // directory put at the path since open looked, and locks it.
 //
 //nolint:wrapcheck // acquire, its only caller, wraps what it returns
-func lockFile(file *os.File, kind lockKind, wait bool) error {
+func lockFile(ctx context.Context, file *os.File, kind lockKind, wait bool) error {
 	info, err := file.Stat()
 	if err != nil {
 		return err
@@ -164,7 +181,33 @@ func lockFile(file *os.File, kind lockKind, wait bool) error {
 		return errNotAFile
 	}
 
-	return platformLock(file, kind, wait)
+	// The platform's own wait ends on a release and on nothing else: neither
+	// flock(2) nor LockFileEx gives up when ctx ends. A context that cannot
+	// end has nothing to give up for, and takes that wait, where the platform
+	// knows the call is waiting. Any other gets a wait of ours, asking again
+	// and again for a lock that is granted or refused at once: it can be
+	// left, and it does not see a lock freed and taken again between two asks.
+	if !wait || ctx.Done() == nil {
+		return platformLock(file, kind, wait)
+	}
+
+	pause := time.NewTimer(firstPause)
+	defer pause.Stop()
+
+	for next := firstPause; ; next = min(2*next, longestPause) {
+		err = platformLock(file, kind, false)
+		if !errors.Is(err, ErrLockWouldBlock) {
+			return err
+		}
+
+		pause.Reset(next)
+
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-pause.C:
+		}
+	}
 }
 
 // atPath reports whether file is the file now at path.

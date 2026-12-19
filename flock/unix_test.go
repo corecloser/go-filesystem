@@ -5,6 +5,7 @@ package flock_test
 // What only Unix makes without a privilege: a FIFO, and a symlink.
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -32,11 +33,9 @@ func everyCall(path string) map[string]func() error {
 		}
 	}
 
-	for name, with := range map[string]func(string, func() error) error{
-		"WithExclusive": flock.WithExclusive, "WithShared": flock.WithShared,
-	} {
+	for name, with := range everyScope() {
 		calls[name] = func() error {
-			return with(path, func() error { return nil })
+			return with(context.Background(), path, func() error { return nil })
 		}
 	}
 
@@ -141,7 +140,7 @@ func TestThroughASymlink(t *testing.T) {
 		}
 	}
 
-	held, err := flock.Exclusive(link)
+	held, err := flock.Exclusive(t.Context(), link)
 	if err != nil {
 		t.Fatal(err)
 	}

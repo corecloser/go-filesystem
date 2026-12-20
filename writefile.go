@@ -20,6 +20,16 @@ import (
 // replaces had, a hard link to the old file keeps the old content, and a name
 // that is a symbolic link becomes the file, what it pointed to left as it was.
 //
+// On Windows, where a mode keeps only whether the owner may write, a perm that
+// gives group and others nothing makes the file the current user's alone: it
+// is created with an access list that names that user and nobody else and
+// takes nothing from the directory, so that no content is ever in a file
+// another account may open. An account that is not the user's, a service's or
+// the system's, then does not read the file; an administrator is kept out no
+// more than root is by a mode. With any other perm the file has the access
+// its directory gives it, as a file os writes has. A volume that keeps no
+// access list keeps none of this.
+//
 // It takes a path as long as os.WriteFile does where it may open the
 // directory: the temporary file is then made and renamed by its name alone.
 // On Windows, in a directory the process may not read, and with a perm of
@@ -92,7 +102,7 @@ func beside(dir, base string, perm os.FileMode) place {
 	// Joined as they were split, with nothing cleaned.
 	return place{
 		create: func(name string) (*os.File, error) {
-			return xos.OpenFile(dir+name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+			return createNew(dir+name, perm)
 		},
 		lstat:  func(name string) (os.FileInfo, error) { return os.Lstat(dir + name) },
 		rename: func(name string) error { return xos.Rename(dir+name, dir+base) },

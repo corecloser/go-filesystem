@@ -19,12 +19,18 @@ const (
 
 // ErrNoHome is the error of a process without a home directory, as a service
 // account's or a bare container's: the machine's doing, not the program's.
-// It comes with os.UserHomeDir's own error, from HomeDir and from every
-// directory that is under the home directory.
+// It comes with os.UserHomeDir's own error, or with the relative path the
+// environment gives for one, from HomeDir and from every directory that is
+// under the home directory.
 var ErrNoHome = errors.New("dirs: no home directory")
 
-// errNoName is the error of an App that For did not make.
-var errNoName = errors.New("dirs: an App without a name; For makes one")
+var (
+	// errNoName is the error of an App that For did not make.
+	errNoName = errors.New("dirs: an App without a name; For makes one")
+	// errRelative is the error of a place the environment gives as a relative
+	// path, where that is refused and not ignored.
+	errRelative = errors.New("not an absolute path")
+)
 
 // App is an application's name, and through it the directories that are the
 // application's own. For makes one; the zero App names no application, and
@@ -48,11 +54,17 @@ func For(name string) (App, error) {
 }
 
 // HomeDir returns the user's home directory, as os.UserHomeDir has it: $HOME
-// on Unix, %USERPROFILE% on Windows. Without one the error is ErrNoHome.
+// on Unix, %USERPROFILE% on Windows. Without one the error is ErrNoHome, and
+// a relative path is not one: it names another directory wherever the
+// process stands.
 func HomeDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNoHome, err)
+	}
+
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("%w: %q: %w", ErrNoHome, home, errRelative)
 	}
 
 	return home, nil
@@ -92,8 +104,8 @@ func (a App) State() (string, error) {
 //
 // On Linux: $XDG_CONFIG_HOME/<name> (defaults to ~/.config/<name>)
 // On macOS: ~/Library/Application Support/<name> (the same as Data)
-// On Windows: %APPDATA%\<name>, the roaming profile; without %APPDATA% it is
-// an error.
+// On Windows: %APPDATA%\<name>, the roaming profile; without %APPDATA%, or
+// with a relative path there, it is an error.
 func (a App) Config() (string, error) {
 	switch runtime.GOOS {
 	case osDarwin, osIOS:
@@ -102,6 +114,10 @@ func (a App) Config() (string, error) {
 		base, err := os.UserConfigDir()
 		if err != nil {
 			return "", fmt.Errorf("dirs: %w", err)
+		}
+
+		if !filepath.IsAbs(base) {
+			return "", fmt.Errorf("dirs: %%APPDATA%% %q: %w", base, errRelative)
 		}
 
 		return a.within(base, nil)
@@ -165,6 +181,8 @@ func (a App) Logs() (string, error) {
 // user's own; without that variable, <name>-<uid> in /tmp.
 // On Windows: <name> in the user's temporary directory.
 //
+// A temporary directory the environment gives as a relative path is an error.
+//
 // <name>-<uid> is a name of the user's own in a directory every user shares,
 // where another user can still make it first. Every process that uses it
 // checks first, with os.Lstat, that it is a directory of the user's own that
@@ -173,10 +191,10 @@ func (a App) Logs() (string, error) {
 func (a App) Runtime() (string, error) {
 	switch runtime.GOOS {
 	case osWindows:
-		return a.within(os.TempDir(), nil)
+		return a.within(temporary())
 	case osDarwin, osIOS:
 		if os.Getenv("TMPDIR") != "" {
-			return a.within(os.TempDir(), nil)
+			return a.within(temporary())
 		}
 
 		return a.shared()
@@ -194,12 +212,24 @@ func (a App) Runtime() (string, error) {
 // there, and the user's by its name, or the second user of an application
 // finds the first one's directory at their own path.
 func (a App) shared() (string, error) {
-	dir, err := a.within(os.TempDir(), nil)
+	dir, err := a.within(temporary())
 	if err != nil {
 		return "", err
 	}
 
 	return dir + "-" + strconv.Itoa(os.Geteuid()), nil
+}
+
+// temporary is os.TempDir, refused when the environment makes it a relative
+// path: refused, not replaced, since the default is the directory every user
+// shares, a weaker place than the user's own to be given unasked.
+func temporary() (string, error) {
+	dir := os.TempDir()
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("dirs: the temporary directory %q: %w", dir, errRelative)
+	}
+
+	return dir, nil
 }
 
 // within is the application's directory in base, or the error base came with.
@@ -221,7 +251,7 @@ func dataBase() (string, error) {
 	case osDarwin, osIOS:
 		return underHome("Library", "Application Support")
 	case osWindows:
-		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		if local, ok := absolute("LOCALAPPDATA"); ok {
 			return local, nil
 		}
 
@@ -241,10 +271,11 @@ func xdg(variable string, fallback ...string) (string, error) {
 	return underHome(fallback...)
 }
 
-// absolute returns an XDG variable's value when the spec lets it count: "All
-// paths set in these environment variables must be absolute. If an
-// implementation encounters a relative path in any of these variables it
-// should consider the path invalid and ignore it" (XDG Base Directory 0.8).
+// absolute returns a variable's value when it is an absolute path, as the XDG
+// specification lets its own count: "All paths set in these environment
+// variables must be absolute. If an implementation encounters a relative path
+// in any of these variables it should consider the path invalid and ignore
+// it" (XDG Base Directory 0.8). %LOCALAPPDATA% is held to the same.
 func absolute(variable string) (string, bool) {
 	dir := os.Getenv(variable)
 

@@ -35,6 +35,11 @@ package dirs_test
 //   - A directory that needs the home directory, which is os.UserHomeDir's,
 //     or on Windows %APPDATA%, is an error without it; one that does not is
 //     not.
+//   - No directory is a relative path, which names another directory
+//     wherever the process stands. %LOCALAPPDATA% holding one counts as
+//     absent, as an XDG variable does; a home directory, %APPDATA% or a
+//     temporary directory that is one is an error, the home directory's being
+//     that there is none.
 //   - dirs names directories and creates none.
 //   - For takes a name the platform takes as a path component, and refuses
 //     any other as pathcheck does; the zero App has no directory.
@@ -73,25 +78,36 @@ func under(base place, elem ...string) place {
 	return place{path: filepath.Join(append([]string{base.path}, elem...)...)}
 }
 
-// variable is the variable's value as a place, missing when it is empty.
+// variable is the variable's value as a place, missing when it is empty or a
+// relative path.
 func variable(name string) place {
 	value := os.Getenv(name)
 
-	return place{path: value, missing: value == ""}
+	return place{path: value, missing: !filepath.IsAbs(value)}
 }
 
 // home is the home directory as os.UserHomeDir has it, which is the
-// variable's on most systems and a fixed place on a few.
+// variable's on most systems and a fixed place on a few. A relative path is
+// no home directory.
 func home() place {
 	dir, err := os.UserHomeDir()
+	none := err != nil || !filepath.IsAbs(dir)
 
-	return place{path: dir, missing: err != nil, homeless: err != nil}
+	return place{path: dir, missing: none, homeless: none}
+}
+
+// temporary is the temporary directory as os.TempDir has it, missing when
+// that is a relative path.
+func temporary() place {
+	dir := os.TempDir()
+
+	return place{path: dir, missing: !filepath.IsAbs(dir)}
 }
 
 // shared is the application's place in a temporary directory every user
 // shares: its name and the user's id, one component.
 func shared(app string) place {
-	return place{path: filepath.Join(os.TempDir(), app+"-"+strconv.Itoa(os.Geteuid()))}
+	return under(temporary(), app+"-"+strconv.Itoa(os.Geteuid()))
 }
 
 // xdgOr is the XDG variable's value when it is an absolute path, otherwise
@@ -108,7 +124,7 @@ func xdgOr(name string, fallback ...string) place {
 // contract, given the environment.
 func expected(app string) map[string]place {
 	home := home()
-	temporary := place{path: os.TempDir()}
+	temporary := temporary()
 
 	switch runtime.GOOS {
 	case "darwin", "ios":

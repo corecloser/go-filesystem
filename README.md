@@ -27,6 +27,56 @@ It replaces a file that readers hold open, on Windows too when they opened it
 through [xos](https://github.com/corecloser/go-xos). The name holds a new file
 after every write, so a symbolic link there is replaced, not written through.
 
+### Content that comes as a stream
+
+`filesystem.Create` starts the same write for content that is not held in
+memory: it returns a `Pending`, an `io.Writer`, and `Commit` ends it as
+`WriteFile` ends. Until then the name holds what it held.
+
+```go
+pending, err := filesystem.Create(path, 0o600)
+if err != nil {
+	return err
+}
+
+defer pending.Discard()
+
+if _, err = io.Copy(pending, source); err != nil {
+	return err
+}
+
+return pending.Commit()
+```
+
+- `Create` makes the temporary file at once, empty: that it returned shows
+  that the directory takes a file there, before there is any content. The
+  name itself is first tried by `Commit`.
+- `Discard` removes the temporary file, and does nothing after `Commit`:
+  defer it.
+- A process that ends before `Commit` leaves the name as it was, and the
+  temporary file beside it, named `.tmp-` and the name and a number: nothing
+  here removes it.
+- A `Pending` gives no access to its file: content that needs a path, or to
+  be written out of order, is written by the caller and published.
+
+### A file of the caller's own
+
+`filesystem.Publish` is the last step alone, for a file the caller made:
+one that has a name readers know, or that is kept from one run to the next.
+It flushes the file, renames it over the name, and flushes the directory.
+
+```go
+err := filesystem.Publish(partial, path)
+```
+
+- The file and the name are on one filesystem, in one directory or in two.
+- It never removes the file: when it fails before the rename, both are as
+  they were.
+- The file is a regular file: a symbolic link, a directory or a FIFO is
+  refused.
+- It is opened to be flushed, for reading, and on Windows for writing: one
+  the process may not open so is not published.
+
 ## dirs
 
 `dirs` says where an application keeps its files, by the platform's own

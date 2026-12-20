@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"strconv"
 
 	"go.farcloser.world/xos"
@@ -42,45 +41,25 @@ import (
 // temporary file when that is what could not be created or written, by its
 // name alone where the directory was opened.
 func WriteFile(name string, data []byte, perm os.FileMode) error {
-	// The directory as it is written, and not as filepath.Dir cleans it: a
-	// ".." after a symbolic link leads where the link does, which is not
-	// where the path with both struck out leads.
-	dir, base := filepath.Split(name)
-
-	// A name too long to carry the prefix and the suffix as well is still one
-	// os.WriteFile takes: its temporary file goes without it.
-	prefix := tempPrefix + base
-	if len(prefix)+tempSuffixMax > nameMax {
-		prefix = tempPrefix
-	}
-
-	where := beside(dir, base, perm)
-	defer where.done()
-
-	tmpName, tmpFile, err := createTemp(where, prefix)
+	pending, err := Create(name, perm)
 	if err != nil {
 		return err
 	}
 
-	if err = fill(tmpFile, data); err == nil {
-		err = where.rename(tmpName)
-	}
-
-	// Until the rename has landed, the temporary file is all there is to
-	// undo. After it, that name is no longer this write's to remove.
-	if err != nil {
-		_ = where.remove(tmpName)
+	if _, err = pending.Write(data); err != nil {
+		_ = pending.Discard()
 
 		return err
 	}
 
-	return syncDir(dir + ".")
+	return pending.Commit()
 }
 
 // place is a directory a file is written in: how a temporary file of a name
-// is created there, renamed over the target, and removed.
+// is created there, looked at, renamed over the target, and removed.
 type place struct {
 	create func(name string) (*os.File, error)
+	lstat  func(name string) (os.FileInfo, error)
 	rename func(name string) error
 	remove func(name string) error
 	done   func()
@@ -103,6 +82,7 @@ func beside(dir, base string, perm os.FileMode) place {
 			create: func(name string) (*os.File, error) {
 				return root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 			},
+			lstat:  root.Lstat,
 			rename: func(name string) error { return root.Rename(name, base) },
 			remove: root.Remove,
 			done:   func() { _ = root.Close() },
@@ -114,24 +94,11 @@ func beside(dir, base string, perm os.FileMode) place {
 		create: func(name string) (*os.File, error) {
 			return xos.OpenFile(dir+name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 		},
+		lstat:  func(name string) (os.FileInfo, error) { return os.Lstat(dir + name) },
 		rename: func(name string) error { return xos.Rename(dir+name, dir+base) },
 		remove: func(name string) error { return os.Remove(dir + name) },
 		done:   func() {},
 	}
-}
-
-// fill writes data to file and flushes it, and closes it whatever happened.
-func fill(file *os.File, data []byte) error {
-	_, err := file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-
-	return err
 }
 
 const (

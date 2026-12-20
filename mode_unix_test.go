@@ -22,6 +22,10 @@ func TestMain(m *testing.M) {
 		os.Exit(cutShort(path))
 	}
 
+	if path := os.Getenv(killedEnv); path != "" {
+		os.Exit(killed(path))
+	}
+
 	m.Run()
 }
 

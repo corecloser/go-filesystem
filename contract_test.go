@@ -6,7 +6,8 @@ package filesystem_test
 //   - a WriteFile ends one of two ways: it succeeds, and the path holds
 //     exactly the data, a regular file created with the mode asked for, less
 //     the process's umask, as os.WriteFile creates one (Windows keeps only
-//     whether the owner may write); or it fails, and the path is exactly as
+//     whether the owner may write, and who may open the file is in
+//     private_windows_test.go); or it fails, and the path is exactly as
 //     it was, unless what failed is the flush of the directory, after the
 //     rename: the path then holds the data;
 //   - a write that succeeded outlasts a crash: the data is flushed before the

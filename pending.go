@@ -34,11 +34,12 @@ type Pending struct {
 }
 
 // Create starts a write to the named file: it makes the temporary file
-// beside it, as [WriteFile] does, with perm before umask, and returns it
-// open and empty. That it returned shows that the directory takes a file
-// there, before there is any content. It says nothing of the name itself,
-// which Commit is the first to try: one that is a directory, or longer than
-// the directory takes, fails there, after the content was written.
+// beside it, as [WriteFile] does, with perm before umask and the access
+// WriteFile gives that perm on Windows, and returns it open and empty. That
+// it returned shows that the directory takes a file there, before there is
+// any content. It says nothing of the name itself, which Commit is the first
+// to try: one that is a directory, or longer than the directory takes, fails
+// there, after the content was written.
 //
 // The error is the one os gave, and names the temporary file, by its name
 // alone where the directory was opened.

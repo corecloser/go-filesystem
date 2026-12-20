@@ -27,6 +27,14 @@ It replaces a file that readers hold open, on Windows too when they opened it
 through [xos](https://github.com/corecloser/go-xos). The name holds a new file
 after every write, so a symbolic link there is replaced, not written through.
 
+A mode that gives group and others nothing, `0o600`, writes a file its owner
+alone reads on every platform. Windows keeps no such mode, so there the file is
+created with an access list that names the current user and nobody else and
+takes nothing from its directory, the temporary file included, before it holds
+any content. A service that runs as another account, the system's included,
+does not read it; an administrator is kept out no more than root is by a mode.
+Any other mode leaves the file the access its directory gives it.
+
 ### Content that comes as a stream
 
 `filesystem.Create` starts the same write for content that is not held in
@@ -76,6 +84,8 @@ err := filesystem.Publish(partial, path)
   refused.
 - It is opened to be flushed, for reading, and on Windows for writing: one
   the process may not open so is not published.
+- It makes no file: the caller's keeps its mode, and on Windows the access it
+  was made with.
 
 ## dirs
 

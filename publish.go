@@ -29,7 +29,8 @@ var errNotRegular = errors.New("not a regular file")
 //
 // source is a regular file. A symbolic link, a directory, a FIFO and any
 // other are refused before anything is opened, and so is a name that names
-// another file by the time it is open.
+// another file by the time it is open. Publish makes no file: source keeps
+// its mode, and on Windows the access it was made with.
 //
 // source is opened to be flushed, for reading, and on Windows for writing:
 // one the process may not open so is not published. On Windows it is renamed

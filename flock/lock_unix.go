@@ -22,6 +22,8 @@ const (
 	exclusive lockKind = syscall.LOCK_EX
 )
 
+// platformLock locks file. When another holder conflicts, it waits for as
+// long as that takes, or without wait is ErrLockWouldBlock at once.
 func platformLock(file *os.File, kind lockKind, wait bool) error {
 	how := int(kind)
 	if !wait {

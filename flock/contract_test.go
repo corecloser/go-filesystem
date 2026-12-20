@@ -16,6 +16,13 @@ package flock_test
 //     and no lock; one that does not conflict succeeds;
 //   - a blocking call is granted once, and only once, every conflicting
 //     holder has let go;
+//   - a blocking call waits no longer than its context: one whose context
+//     ends first returns ErrLockWouldBlock and the context's error, not
+//     ErrLockFail, and no lock, and leaves none behind;
+//   - a context bounds the wait and nothing else: a lock nobody conflicts
+//     with is granted under a context that has ended, a lock granted is held
+//     after its context ends, and a lock that cannot be placed is ErrLockFail
+//     whatever its context;
 //   - a lock is on the file at its path: a call that waited on a file
 //     removed meanwhile fails as one that found none, and one that waited on
 //     a file replaced meanwhile holds the file now there;
@@ -25,7 +32,8 @@ package flock_test
 //     no file, which is fs.ErrNotExist too, and a directory for a lock file;
 //   - a lock file the user may read and not write takes every lock;
 //   - WithExclusive and WithShared hold their lock while their function
-//     runs, release it after, and return its error.
+//     runs, release it after, and return its error; without the lock, they
+//     run nothing.
 
 // holder is one lock in the model: exclusive or shared.
 type holder struct {

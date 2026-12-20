@@ -29,6 +29,8 @@ const (
 	allBytes = ^uint32(0)
 )
 
+// platformLock locks file. When another holder conflicts, it waits for as
+// long as that takes, or without wait is ErrLockWouldBlock at once.
 func platformLock(file *os.File, kind lockKind, wait bool) error {
 	flags := uint32(kind)
 	if !wait {

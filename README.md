@@ -61,10 +61,21 @@ contract on Linux, macOS and Windows.
 ```go
 import "go.farcloser.world/filesystem/flock"
 
-lock, err := flock.Exclusive(path) // waits; TryExclusive does not
+lock, err := flock.Exclusive(ctx, path) // waits; TryExclusive does not
 // ...
 err = lock.Unlock()
 ```
+
+A call that waits takes a context, and waits no longer than it: one that ends
+first is `flock.ErrLockWouldBlock` and the context's error. The context bounds
+the wait and nothing else, so a lock that is free is granted whatever the
+context says, and a lock granted is held until its `Unlock`.
+
+Neither platform's own wait can be told to stop, so only a context that cannot
+end, as `context.Background()`, waits there. Under any other the call asks
+again every few milliseconds: it has the lock some milliseconds after it is
+freed, and holders that release it and take it again between two asks can keep
+it waiting.
 
 A lock file is a file the caller makes, and it is the lock and nothing else:
 `flock` creates no file and removes none, and a path that holds no regular file

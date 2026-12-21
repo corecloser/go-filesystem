@@ -13,6 +13,10 @@ import (
 // published file's by the time it is opened.
 var errReplaced = errors.New("the name no longer names the same file")
 
+// errMoved is the error of a Commit whose name leads to another directory
+// than the one its temporary file was made in.
+var errMoved = errors.New("the path no longer leads to the directory the file was created in")
+
 // Pending is a file being written, which becomes the file at its name when
 // it is committed: what [WriteFile] does in one call, for content that comes
 // as a stream. It is made by [Create], written through Write or ReadFrom,
@@ -82,13 +86,23 @@ func (p *Pending) ReadFrom(source io.Reader) (int64, error) {
 
 // Commit makes what was written the file at the name, with the guarantees
 // of [WriteFile] and their limits: it flushes the content, checks that the
-// temporary file is still the one at its name, closes it, renames it over
-// the name, and flushes the directory.
+// temporary file is still the one at its name, closes it, checks that the
+// name still leads to the directory the temporary file is in, renames it
+// over the name, and flushes the directory.
 //
 // When it fails before the rename the name is as it was and the temporary
 // file is removed; but one that was replaced under its name, which is then
-// another's file and is left alone. When the flush of the directory fails,
-// it fails with the name already holding the content.
+// another's file and is left alone: the file that was moved from under
+// that name keeps what was written to it, and its mode, wherever it was
+// moved. When the flush of the directory fails, it fails with the name
+// already holding the content.
+//
+// A name whose path leads, by now, to another directory than the one the
+// temporary file was made in, or to none, is not committed: the write was
+// for the name, and the directory it began in is no longer at it. Each
+// check is made before the rename and is no lock: what moves the
+// directory, or replaces the temporary file, between a check and the
+// rename is not seen, as what does so after Commit returned is not.
 //
 // The Pending is over either way: a second Commit fails and changes
 // nothing, and Discard does nothing.
@@ -113,6 +127,10 @@ func (p *Pending) Commit() error {
 
 	if closeErr := p.file.Close(); err == nil {
 		err = closeErr
+	}
+
+	if err == nil {
+		err = p.where.still()
 	}
 
 	if err == nil {

@@ -70,6 +70,9 @@ func WriteFile(name string, data []byte, perm os.FileMode) error {
 type place struct {
 	create func(name string) (*os.File, error)
 	lstat  func(name string) (os.FileInfo, error)
+	// still is nil while the target's path leads to this directory, and
+	// the error of one that leads elsewhere, or nowhere.
+	still  func() error
 	rename func(name string) error
 	remove func(name string) error
 	done   func()
@@ -92,7 +95,10 @@ func beside(dir, base string, perm os.FileMode) place {
 			create: func(name string) (*os.File, error) {
 				return root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 			},
-			lstat:  root.Lstat,
+			lstat: root.Lstat,
+			// An open directory is followed where it is moved, and a rename
+			// in it lands there, at no path the caller named.
+			still:  func() error { return leads(root, dir) },
 			rename: func(name string) error { return root.Rename(name, base) },
 			remove: root.Remove,
 			done:   func() { _ = root.Close() },
@@ -104,11 +110,36 @@ func beside(dir, base string, perm os.FileMode) place {
 		create: func(name string) (*os.File, error) {
 			return createNew(dir+name, perm)
 		},
-		lstat:  func(name string) (os.FileInfo, error) { return os.Lstat(dir + name) },
+		lstat: func(name string) (os.FileInfo, error) { return os.Lstat(dir + name) },
+		// By its path, the rename itself finds no temporary file where the
+		// path leads elsewhere.
+		still:  func() error { return nil },
 		rename: func(name string) error { return xos.Rename(dir+name, dir+base) },
 		remove: func(name string) error { return os.Remove(dir + name) },
 		done:   func() {},
 	}
+}
+
+// leads is nil when dir, as filepath.Split gives it, leads to the directory
+// that is open: it was moved, or the path was given another, when it does
+// not.
+func leads(root *os.Root, dir string) error {
+	held, err := root.Stat(".")
+	if err != nil {
+		return err //nolint:wrapcheck // as os gives it
+	}
+
+	// As the directory was opened.
+	there, err := os.Stat(dir + ".")
+	if err != nil {
+		return err //nolint:wrapcheck // as os gives it
+	}
+
+	if !os.SameFile(held, there) {
+		return &fs.PathError{Op: "commit", Path: dir + ".", Err: errMoved}
+	}
+
+	return nil
 }
 
 const (

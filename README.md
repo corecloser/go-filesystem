@@ -59,6 +59,9 @@ return pending.Commit()
 - `Create` makes the temporary file at once, empty: that it returned shows
   that the directory takes a file there, before there is any content. The
   name itself is first tried by `Commit`.
+- `Commit` refuses a name whose path no longer leads to the directory
+  `Create` made the temporary file in: the content goes to the name or
+  nowhere. It is a check before the rename, and no lock.
 - `Discard` removes the temporary file, and does nothing after `Commit`:
   defer it.
 - A process that ends before `Commit` leaves the name as it was, and the

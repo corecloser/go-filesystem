@@ -32,6 +32,41 @@ func atoms() []string {
 	}
 }
 
+// runAtoms are names at the edges of the longest run of combining marks:
+// each kind of mark (of a nonzero combining class, of none, enclosing, and
+// one that counts for two), alone and after each kind of character (a letter,
+// one that decomposes into a letter and three marks), to one under, at and
+// one over the limit; then runs of two kinds, and two runs a letter parts.
+func runAtoms() []string {
+	var names []string
+
+	for _, base := range []string{"", "a", "\u1f82"} {
+		for _, mark := range []string{"\u0301", "\u0323", "\u093e", "\u20dd"} {
+			for _, count := range []int{27, 28, 29} {
+				names = append(names, base+strings.Repeat(mark, count))
+			}
+		}
+
+		for _, mark := range []string{"\u0344", "\u0f73", "\u0f75", "\u0f81"} {
+			for _, count := range []int{13, 14, 15} {
+				names = append(names, base+strings.Repeat(mark, count))
+			}
+		}
+
+		names = append(names,
+			base+strings.Repeat("\u0301", 26)+"\u0344",
+			base+strings.Repeat("\u0301", 27)+"\u0344",
+			base+"\u0f73"+strings.Repeat("\u0323", 27),
+			base+strings.Repeat("\u0301", 14)+strings.Repeat("\u093e", 14),
+			base+strings.Repeat("\u0301", 14)+strings.Repeat("\u093e", 15),
+			base+strings.Repeat("\u0301", 28)+"a"+strings.Repeat("\u0301", 28),
+			base+strings.Repeat("\u0301", 28)+"a"+strings.Repeat("\u0301", 29),
+		)
+	}
+
+	return names
+}
+
 // deviceAtoms are Windows' device names, with each variant the contract names
 // and their nearest neighbours that are not devices.
 func deviceAtoms() []string {
@@ -143,6 +178,22 @@ func TestBoundedUnicodeEdges(t *testing.T) {
 
 				checkComponent(t, c, string(r))
 				checkComponent(t, c, "a"+string(r))
+			}
+		}
+	}
+}
+
+// TestBoundedCombiningRuns: every name at the edges of the longest run of
+// combining marks, alone and before each atom.
+func TestBoundedCombiningRuns(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range contracts() {
+		for _, name := range runAtoms() {
+			checkComponent(t, c, name)
+
+			for _, atom := range atoms() {
+				checkComponent(t, c, name+atom)
 			}
 		}
 	}

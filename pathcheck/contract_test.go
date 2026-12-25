@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -50,13 +51,46 @@ func linuxName(name string) bool {
 // darwinName: NAME_MAX is 255 bytes (xnu bsd/sys/syslimits.h); APFS "accepts
 // only valid UTF-8 encoded filenames for creation" and "doesn't allow files to
 // be created with filenames that contain unassigned codepoints in the Unicode
-// 9.0 standard" (Apple, APFS FAQ, 2018-06-04).
+// 9.0 standard" (Apple, APFS FAQ, 2018-06-04). APFS refuses, too, a name in
+// which a character and the combining marks after it decompose to more than 32
+// code points (xnu bsd/vfs/vfs_unicode.c, nextBaseAndAnyMarks: EILSEQ past
+// kNCFStreamSafeBufMax, 32 in bsd/sys/unicode.h). pathcheck holds a name under
+// that without decomposing it (Platform docs): at most 28 marks in a row.
 func darwinName(name string) bool {
 	if !linuxName(name) || !utf8.ValidString(name) {
 		return false
 	}
 
-	return !strings.ContainsFunc(name, func(r rune) bool { return !assignedIn9(r) })
+	if strings.ContainsFunc(name, func(r rune) bool { return !assignedIn9(r) }) {
+		return false
+	}
+
+	for _, run := range strings.FieldsFunc(name, func(r rune) bool { return !isMark(r) }) {
+		if utf8.RuneCountInString(run)+countAny(run, twoMarks()) > 28 {
+			return false
+		}
+	}
+
+	return true
+}
+
+// isMark: a code point of general category M: Mn, Mc or Me.
+func isMark(r rune) bool { return unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me) }
+
+// twoMarks are the marks whose canonical decomposition is two marks
+// (UnicodeData.txt 9.0.0, field 5): they count for two.
+func twoMarks() string { return "\u0344\u0F73\u0F75\u0F81" }
+
+func countAny(s, chars string) int {
+	count := 0
+
+	for _, r := range s {
+		if strings.ContainsRune(chars, r) {
+			count++
+		}
+	}
+
+	return count
 }
 
 // windowsName (Microsoft, "Naming Files, Paths, and Namespaces" and "Maximum

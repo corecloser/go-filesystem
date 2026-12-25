@@ -48,7 +48,11 @@ func Linux() Platform {
 
 // Darwin returns the macOS platform. It refuses a name that is not valid UTF-8,
 // or that holds a code point unassigned in Unicode 9.0: the APFS rule Apple
-// documents, kept at the version it documents.
+// documents, kept at the version it documents. It refuses a name that holds
+// more than 28 combining marks in a row too, U+0344, U+0F73, U+0F75 and
+// U+0F81 counting for two: APFS refuses a name in which a character and the
+// marks after it decompose to more than 32 code points, and 28 is under that
+// after any character. A mark is a code point of Unicode's category M.
 //
 //nolint:iface // opaque: the sealed interface is the API, as crypto/ecdh's curves are
 func Darwin() Platform {

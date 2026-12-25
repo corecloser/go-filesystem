@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -66,11 +65,10 @@ func (p platform) ValidateComponent(pathComponent string) error {
 		return errors.Join(ErrInvalidPath, errInvalidEncoding)
 	}
 
-	// Unicode 9.0, not the running macOS's: Apple documents that APFS refuses a
-	// code point unassigned in Unicode 9.0, and documents no later version.
-	if p.name == "darwin" &&
-		strings.ContainsFunc(pathComponent, func(r rune) bool { return !unicode.Is(unicode9, r) }) {
-		return errors.Join(ErrInvalidPath, errUnassignedCodePoint)
+	if p.name == "darwin" {
+		if err := validateDarwin(pathComponent); err != nil {
+			return errors.Join(ErrInvalidPath, err)
+		}
 	}
 
 	if err := p.validateSpecific(pathComponent); err != nil {

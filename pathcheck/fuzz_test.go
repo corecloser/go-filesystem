@@ -8,14 +8,16 @@ package pathcheck_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"go.farcloser.world/filesystem/pathcheck"
 )
 
 func FuzzValidateComponent(f *testing.F) {
-	for _, seed := range append(atoms(), deviceAtoms()...) {
+	for _, seed := range slices.Concat(atoms(), deviceAtoms(), runAtoms()) {
 		f.Add(seed)
 	}
 
@@ -58,34 +60,70 @@ func FuzzValidateSocket(f *testing.F) {
 // opens a device instead fails it. The converse does not hold: pathcheck is
 // stricter than a filesystem on purpose.
 func FuzzNativeNamesAreCreatable(f *testing.F) {
-	for _, seed := range append(atoms(), deviceAtoms()...) {
+	for _, seed := range slices.Concat(atoms(), deviceAtoms(), runAtoms()) {
 		f.Add(seed)
 		f.Add("a" + seed)
 	}
 
 	f.Fuzz(func(t *testing.T, name string) {
-		if pathcheck.Native().ValidateComponent(name) != nil {
-			return
-		}
-
-		dir := t.TempDir()
-
-		file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			t.Fatalf("pathcheck accepts %q, but the host cannot create it: %v", name, err)
-		}
-
-		if err = file.Close(); err != nil {
-			t.Fatalf("closing %q: %v", name, err)
-		}
-
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("listing the directory holding %q: %v", name, err)
-		}
-
-		if len(entries) != 1 || entries[0].Name() != name || !entries[0].Type().IsRegular() {
-			t.Fatalf("pathcheck accepts %q, but the host made %v of it", name, entries)
+		if pathcheck.Native().ValidateComponent(name) == nil {
+			create(t, t.TempDir(), name)
 		}
 	})
+}
+
+// TestNativeTakesItsLongestRuns: the host creates the longest run pathcheck
+// accepts of every combining mark, after the character whose decomposition
+// leaves a run the least room, and alone.
+func TestNativeTakesItsLongestRuns(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for mark := rune(0); mark <= unicode.MaxRune; mark++ {
+		if !unicode.Is(unicode.M, mark) {
+			continue
+		}
+
+		for count := 64; count > 0; count-- {
+			run := strings.Repeat(string(mark), count)
+			if pathcheck.Native().ValidateComponent("\u1f82"+run) != nil {
+				continue
+			}
+
+			for _, name := range []string{run, "\u1f82" + run} {
+				create(t, dir, name)
+
+				if err := os.Remove(filepath.Join(dir, name)); err != nil {
+					t.Fatalf("removing %q: %v", name, err)
+				}
+			}
+
+			break
+		}
+	}
+}
+
+// create makes name in dir, an empty directory, as a regular file the
+// directory then lists under exactly that name.
+func create(t *testing.T, dir, name string) {
+	t.Helper()
+
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("pathcheck accepts %q, but the host cannot create it: %v", name, err)
+	}
+
+	if err = file.Close(); err != nil {
+		t.Fatalf("closing %q: %v", name, err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("listing the directory holding %q: %v", name, err)
+	}
+
+	if len(entries) != 1 || entries[0].Name() != name || !entries[0].Type().IsRegular() {
+		t.Fatalf("pathcheck accepts %q, but the host made %v of it", name, entries)
+	}
 }

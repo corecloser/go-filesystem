@@ -134,7 +134,7 @@ func open(path string, kind lockKind) (*os.File, error) {
 	// path after this look is opened, and waited on, all the same. lockFile's
 	// check, after the open, is for what opens at once: a directory put there
 	// in between.
-	info, err := xos.Stat(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func atPath(file *os.File, path string) (bool, error) {
 		return false, err
 	}
 
-	found, err := xos.Stat(path)
+	found, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

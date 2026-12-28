@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"testing"
 	"testing/iotest"
@@ -251,6 +252,136 @@ func TestDefaultBufferSize(t *testing.T) {
 		src := newSource(streamData(8), 0)
 		if _, err := wrap(src).Read(make([]byte, 1)); err != nil || src.asked != 4096 {
 			t.Fatalf("%s: a first one-byte Read asked the source for %d bytes (%v), want 4096", name, src.asked, err)
+		}
+	}
+}
+
+// TestBufferSize: NewReadSeekerWithSize gives a buffer of size bytes at
+// least, so a stream read a byte at a time reaches the source once for every
+// size bytes, at most.
+func TestBufferSize(t *testing.T) {
+	t.Parallel()
+
+	const fills = 4
+
+	for _, size := range []int{2, 3, 5, 100, 4096, 10000} {
+		data := streamData(fills * size)
+		src := newSource(data, 0)
+		wrapper := iox.NewReadSeekerWithSize(src, size)
+		one := make([]byte, 1)
+
+		for i, want := range data {
+			if n, err := wrapper.Read(one); n != 1 || err != nil || one[0] != want {
+				t.Fatalf("size %d: one-byte Read %d = %d, %q, %v; want %q", size, i, n, one[:n], err, want)
+			}
+		}
+
+		if src.reads > fills {
+			t.Fatalf(
+				"size %d: %d one-byte Reads reached the source %d times, want %d at most",
+				size,
+				len(data),
+				src.reads,
+				fills,
+			)
+		}
+	}
+}
+
+// edgeSeeks are the seeks, from every whence, to an offset at an end of
+// int64, or near enough to it that a position or a count of buffered bytes
+// takes it past.
+func edgeSeeks() []op {
+	var seeks []op
+
+	for _, whence := range []int{io.SeekStart, io.SeekCurrent, io.SeekEnd} {
+		for _, offset := range []int64{
+			math.MinInt64, math.MinInt64 + 1, math.MinInt64 + 2, math.MinInt64 + 8,
+			math.MaxInt64 - 8, math.MaxInt64 - 2, math.MaxInt64 - 1, math.MaxInt64,
+		} {
+			seeks = append(seeks, op{seek: true, offset: offset, whence: whence})
+		}
+	}
+
+	return seeks
+}
+
+// TestSeekAtTheEdgesOfInt64: a Seek to an offset at an end of int64, with and
+// without buffered bytes, does what the stream's own does, and the Reads and
+// the Seek after it find the position it left.
+func TestSeekAtTheEdgesOfInt64(t *testing.T) {
+	t.Parallel()
+
+	data := streamData(8)
+
+	for _, bufferSize := range append(bufferSizes(), 4096) {
+		for _, chunk := range chunks() {
+			for _, before := range []int{0, 1, 2, 8} {
+				for _, seek := range edgeSeeks() {
+					ops := []op{
+						{size: before},
+						seek,
+						{size: 1},
+						{seek: true, offset: 1, whence: io.SeekCurrent},
+						{size: 8},
+					}
+
+					if err := runReadSeeker(data, bufferSize, chunk, -1, ops); err != nil {
+						t.Fatalf("buffer %d, chunk %d, %+v: %v", bufferSize, chunk, ops, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestSeekPastInt64Fails: from two bytes in, with bytes buffered, a
+// SeekCurrent to an offset no int64 holds fails, and the bytes read next are
+// those that would have been without it. A backward one that the buffered
+// bytes take below the least int64 reaches the source as a seek backward
+// still.
+func TestSeekPastInt64Fails(t *testing.T) {
+	t.Parallel()
+
+	data := streamData(8)
+
+	for _, offset := range []int64{math.MaxInt64, math.MaxInt64 - 1, math.MinInt64} {
+		src := newSource(data, 0)
+		wrapper := iox.NewReadSeekerWithSize(src, 5)
+		reference := bytes.NewReader(data)
+
+		for _, reader := range []io.Reader{wrapper, reference} {
+			if n, err := reader.Read(make([]byte, 2)); n != 2 || err != nil {
+				t.Fatalf("a first Read of two bytes = %d, %v", n, err)
+			}
+		}
+
+		if _, err := reference.Seek(offset, io.SeekCurrent); err == nil {
+			t.Fatalf("Seek(%d, io.SeekCurrent) on the stream itself succeeded", offset)
+		}
+
+		if got, err := wrapper.Seek(offset, io.SeekCurrent); err == nil {
+			t.Fatalf("Seek(%d, io.SeekCurrent) = %d, no error; want an error", offset, got)
+		}
+
+		if offset < 0 && src.sought >= 0 {
+			t.Fatalf("Seek(%d, io.SeekCurrent) asked the source to seek by %d, forward", offset, src.sought)
+		}
+
+		got, want := make([]byte, 3), make([]byte, 3)
+
+		n, err := io.ReadFull(wrapper, got)
+		wantN, wantErr := io.ReadFull(reference, want)
+
+		if n != wantN || !errors.Is(err, wantErr) || !bytes.Equal(got[:n], want[:wantN]) {
+			t.Fatalf(
+				"after the failed Seek(%d, io.SeekCurrent), the next bytes = %q, %s; want %q, %s",
+				offset,
+				got[:n],
+				text(err),
+				want[:wantN],
+				text(wantErr),
+			)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package iox
 
 import (
 	"io"
+	"math"
 )
 
 // ReadSeeker wraps an io.ReadSeeker with buffered reading. Seeks invalidate
@@ -38,7 +39,7 @@ func NewReadSeekerWithSize(source io.ReadSeeker, size int) *ReadSeeker {
 	}
 }
 
-// Read reads up to len(p) bytes into p. Small reads are served from the buffer.
+// Read reads up to len(dest) bytes into dest. Small reads are served from the buffer.
 // Reads larger than the buffer bypass it and read directly from the underlying source.
 //
 //nolint:wrapcheck // I/O wrapper must return unwrapped errors (io.EOF, etc.)
@@ -95,7 +96,11 @@ func (rs *ReadSeeker) Read(dest []byte) (int, error) {
 func (rs *ReadSeeker) Seek(offset int64, whence int) (int64, error) {
 	// The source is ahead of the logical position by the unread buffered bytes.
 	if whence == io.SeekCurrent {
-		if newOff := int64(rs.off) + offset; offset >= 0 && newOff <= int64(rs.end) {
+		unread := int64(rs.end - rs.off)
+
+		// Compared, not added to rs.off: the sum wraps for an offset near
+		// the largest int64.
+		if offset >= 0 && offset <= unread {
 			if !rs.known {
 				pos, err := rs.source.Seek(0, io.SeekCurrent)
 				if err != nil {
@@ -105,12 +110,15 @@ func (rs *ReadSeeker) Seek(offset int64, whence int) (int64, error) {
 				rs.pos, rs.known = pos, true
 			}
 
-			rs.off = int(newOff)
+			rs.off += int(offset)
 
 			return rs.pos - int64(rs.end-rs.off), nil
 		}
 
-		offset -= int64(rs.end - rs.off)
+		// The difference stops at the least int64, where it would wrap into
+		// a seek forward: from there the source, wherever it stands, is
+		// asked for an offset before its start, and refuses it.
+		offset = max(offset, math.MinInt64+unread) - unread
 	}
 
 	// The buffer goes only once the source has moved: a failed seek leaves

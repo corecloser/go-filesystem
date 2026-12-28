@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"sync"
 	"syscall"
 	"time"
 
@@ -12,11 +13,19 @@ import (
 )
 
 // Lock is a lock held on a lock file, from the call that returned it until
-// its Unlock. Each one is a holder of its own, in one process as across
-// several: shared holders coexist, an exclusive holder coexists with none.
+// its Unlock, whether or not the caller keeps it: one never unlocked is held
+// until the process ends. Each one is a holder of its own, in one process as
+// across several: shared holders coexist, an exclusive holder coexists with
+// none.
 type Lock struct {
 	file *os.File
 }
+
+// held refers to every Lock from its grant to its Unlock. The collector
+// closes a file nothing refers to, and closing a lock file releases its lock.
+//
+//nolint:gochecknoglobals // the locks a process holds are the process's
+var held sync.Map
 
 // Exclusive locks the lock file at path for this holder alone, waiting until
 // it can or ctx ends. Like every call here, it is ErrLockFail and
@@ -54,6 +63,8 @@ func (lock *Lock) Unlock() error {
 	if lock == nil {
 		return errors.Join(ErrUnlockFail, os.ErrInvalid)
 	}
+
+	held.Delete(lock)
 
 	// Closing releases the lock whatever the unlock said.
 	if err := errors.Join(platformUnlock(lock.file), lock.file.Close()); err != nil {
@@ -113,7 +124,10 @@ func acquire(ctx context.Context, path string, kind lockKind, wait bool) (*Lock,
 		// file now there, or none, which is the lock gone.
 		current, err := atPath(file, path)
 		if current {
-			return &Lock{file: file}, nil
+			lock := &Lock{file: file}
+			held.Store(lock, struct{}{})
+
+			return lock, nil
 		}
 
 		err = errors.Join(err, platformUnlock(file), file.Close())

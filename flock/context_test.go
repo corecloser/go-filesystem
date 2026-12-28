@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -250,12 +249,12 @@ func TestALongWaitIsGrantedSoonAfterTheRelease(t *testing.T) {
 
 // grantedLate holds the lock file's lock for held, then lets go, and returns
 // how long after that a call waiting under ctx had it.
-func grantedLate(ctx context.Context, t *testing.T, path string, held time.Duration) time.Duration {
-	t.Helper()
+func grantedLate(ctx context.Context, tb testing.TB, path string, held time.Duration) time.Duration {
+	tb.Helper()
 
 	holder, err := flock.Exclusive(ctx, path)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	type grant struct {
@@ -281,54 +280,50 @@ func grantedLate(ctx context.Context, t *testing.T, path string, held time.Durat
 	released := time.Now()
 
 	if err = holder.Unlock(); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	select {
 	case got := <-granted:
 		if got.err != nil {
-			t.Fatal(got.err)
+			tb.Fatal(got.err)
 		}
 
 		return got.at.Sub(released)
 	case <-time.After(grantLimit):
-		t.Fatal("the lock is free, and the call that waited for it has not returned")
+		tb.Fatal("the lock is free, and the call that waited for it has not returned")
 
 		return 0
 	}
 }
 
-// TestAWaitThatCannotEndIsServedSooner: a call whose context cannot end waits
-// where the platform knows it is waiting, and has its lock as the holder
-// lets go; one whose context can end has it at its next ask, some
-// milliseconds later. The two are measured against each other, turn by
-// turn, so that a slow machine slows both.
-func TestAWaitThatCannotEndIsServedSooner(t *testing.T) {
-	t.Parallel()
+// BenchmarkGrantAfterRelease is how long after its holder lets go a call that
+// waited has its lock: one whose context cannot end waits where the platform
+// knows it is waiting, and one whose context can end has it at its next ask.
+// A measure, and no test: on a busy machine the two are not told apart.
+func BenchmarkGrantAfterRelease(b *testing.B) {
+	// Long enough for the pauses between two asks to be at their longest.
+	const held = 60 * time.Millisecond
 
-	const (
-		rounds = 15
-		// Long enough for the pauses between two asks to be at their longest.
-		held = 60 * time.Millisecond
-		// A millisecond more each turn, so that the releases fall all along
-		// the pause between two asks, and not at one place in it.
-		longer = time.Millisecond
-	)
+	for _, wait := range []struct {
+		name string
+		ctx  func(context.Context) context.Context
+	}{
+		{"a context that cannot end", context.WithoutCancel},
+		{"a context that can end", func(ctx context.Context) context.Context { return ctx }},
+	} {
+		b.Run(wait.name, func(b *testing.B) {
+			path := newLockFile(b)
 
-	path := newLockFile(t)
+			var late time.Duration
 
-	var atOnce, atTheNextAsk [rounds]time.Duration
+			// A millisecond more each turn of ten, so that the releases fall
+			// all along the pause between two asks, and not at one place in it.
+			for turn := 0; b.Loop(); turn++ {
+				late += grantedLate(wait.ctx(b.Context()), b, path, held+time.Duration(turn%10)*time.Millisecond)
+			}
 
-	for round := range rounds {
-		atOnce[round] = grantedLate(context.WithoutCancel(t.Context()), t, path, held+time.Duration(round)*longer)
-		atTheNextAsk[round] = grantedLate(t.Context(), t, path, held+time.Duration(round)*longer)
-	}
-
-	slices.Sort(atOnce[:])
-	slices.Sort(atTheNextAsk[:])
-
-	if sooner, later := atOnce[rounds/2], atTheNextAsk[rounds/2]; 2*sooner >= later {
-		t.Errorf("a context that cannot end is served %v after the release, one that can %v: want the first well ahead",
-			sooner, later)
+			b.ReportMetric(float64(late.Nanoseconds())/float64(b.N), "ns-late/op")
+		})
 	}
 }

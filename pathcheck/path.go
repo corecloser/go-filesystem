@@ -14,9 +14,9 @@ func Validate(path string) error {
 }
 
 // ValidateComponent checks a single path component for the platform this
-// program runs on: at most 255 bytes, UTF-16 code units on Windows, since
-// that is what the filesystems count; see Platform.ValidateComponent for the
-// rest.
+// program runs on: at most 255 bytes on Linux, 255 UTF-16 code units on macOS
+// and Windows, since that is what the filesystems count; see
+// Platform.ValidateComponent for the rest.
 func ValidateComponent(pathComponent string) error {
 	return Native().ValidateComponent(pathComponent) //nolint:wrapcheck // pathcheck's own error, already ErrInvalidPath
 }
@@ -28,6 +28,10 @@ func ValidateSocket(path string) error {
 }
 
 func (p platform) Validate(path string) error {
+	if path == "" {
+		return errors.Join(ErrInvalidPath, errInvalidPathEmpty)
+	}
+
 	components, isSeparator := p.split(path)
 
 	if p.isUNC(path) && countFields(components, isSeparator) < 2 {

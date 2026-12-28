@@ -37,12 +37,14 @@ func isWindowsReserved(r rune) bool {
 }
 
 // isWindowsDevice reports a device's name, in any case, alone or before an
-// extension: CON, PRN, NUL, AUX, and COM or LPT with its number. Windows
-// opens the device for "nul.txt" as it does for "nul".
+// extension, whatever spaces end it there: CON, PRN, NUL, AUX, CONIN$,
+// CONOUT$, and COM or LPT with its number. Before Windows 11, Windows opens
+// the device for "nul.txt" and for "nul .txt" as it does for "nul".
 func isWindowsDevice(component string) bool {
 	name, _, _ := strings.Cut(component, ".")
+	name = strings.TrimRight(name, " ")
 
-	for _, device := range []string{"con", "prn", "nul", "aux"} {
+	for _, device := range []string{"con", "prn", "nul", "aux", "conin$", "conout$"} {
 		if strings.EqualFold(name, device) {
 			return true
 		}

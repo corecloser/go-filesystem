@@ -12,7 +12,7 @@ import (
 
 // syncDir flushes dir, which is what makes a rename inside it outlast a crash.
 //
-//nolint:wrapcheck // WriteFile, its only caller, returns it as os gave it
+//nolint:wrapcheck // Pending.Commit and Publish, its callers, return it as os gave it
 func syncDir(dir string) error {
 	handle, err := xos.Open(dir)
 	if err != nil {

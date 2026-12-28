@@ -11,7 +11,10 @@ package flock_test
 //     file and leaves none but it; a directory is not a lock file, on any
 //     platform;
 //   - each Exclusive, Shared, TryExclusive and TryShared is a holder of its
-//     own: shared holders coexist, an exclusive holder coexists with none;
+//     own, in one process as across several: shared holders coexist, an
+//     exclusive holder coexists with none;
+//   - a lock is held until its Unlock, whether or not its holder kept it: one
+//     never unlocked is held until its process ends, and no longer;
 //   - a Try call that conflicts returns ErrLockWouldBlock, not ErrLockFail,
 //     and no lock; one that does not conflict succeeds;
 //   - a blocking call is granted once, and only once, every conflicting

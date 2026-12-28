@@ -15,10 +15,12 @@ package iox_test
 //     that succeeds drops it, as it belonged to the old position.
 //   - io.Seeker: Seek returns the new offset from the start, as the stream
 //     itself would; "seeking to an offset before the start of the file is an
-//     error", and a failed Seek leaves the position where it was.
+//     error", as is one to an offset no int64 holds, and a failed Seek leaves
+//     the position where it was.
 //   - Buffering (iox docs): a Read reaches the source at most once, and not
 //     at all while buffered bytes remain; a small forward SeekCurrent within
-//     the buffered bytes keeps them; the default buffer is 4096 bytes.
+//     the buffered bytes keeps them; the default buffer is 4096 bytes, and
+//     one asked for by size is of that size at least.
 //   - Close closes the source if, and only if, it is an io.Closer.
 // bytes.Reader over the same bytes is the reference stream.
 
@@ -43,8 +45,9 @@ type source struct {
 	chunk  int // most bytes one Read returns; 0 for no limit; -1 for no limit, with io.EOF on the last bytes
 	reads  int
 	seeks  int
-	asked  int // the size of the last Read asked of it
-	gave   int // the bytes the last Read returned
+	asked  int   // the size of the last Read asked of it
+	gave   int   // the bytes the last Read returned
+	sought int64 // the offset of the last Seek asked of it
 
 	faultAt int  // the offset at which a Read returns errFault, once; -1 for none
 	faulted bool // whether it has
@@ -88,6 +91,7 @@ func (s *source) Read(p []byte) (int, error) {
 
 func (s *source) Seek(offset int64, whence int) (int64, error) {
 	s.seeks++
+	s.sought = offset
 
 	return s.reader.Seek(offset, whence)
 }

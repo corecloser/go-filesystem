@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"go.farcloser.world/filesystem"
 )
@@ -35,7 +37,11 @@ func killed(path string) int {
 
 	fmt.Fprintln(os.Stdout, "written")
 
-	select {}
+	// Not select {}: with no other goroutine the runtime ends the process
+	// itself, as a deadlock, before anything kills it.
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 // TestAProcessKilledBeforeCommit: a process that ends between its writes and
@@ -80,6 +86,10 @@ func TestAProcessKilledBeforeCommit(t *testing.T) {
 	}
 
 	_ = child.Wait()
+
+	if ended, is := child.ProcessState.Sys().(syscall.WaitStatus); !is || !ended.Signaled() {
+		t.Fatalf("the child ended by itself, %v, and was to be killed", child.ProcessState)
+	}
 
 	if after := take(path); !after.equal(before) {
 		t.Fatalf("a process killed before its Commit left the name holding %q, mode %v", after.data, after.mode)

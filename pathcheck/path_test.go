@@ -2,6 +2,7 @@ package pathcheck_test
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -88,5 +89,31 @@ func TestValidateRelativePathInAbsoluteForm(t *testing.T) {
 				t.Errorf("Validate(%q), the absolute form of %q: %v", abs, typed, err)
 			}
 		})
+	}
+}
+
+// TestEmptyPathIsNoPath: the empty string names nothing on any platform, and
+// Validate refuses it as ValidateComponent refuses the empty name. A root,
+// which has no component either, is a path.
+func TestEmptyPathIsNoPath(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range contracts() {
+		err := c.platform.Validate("")
+		if !errors.Is(err, pathcheck.ErrInvalidPath) {
+			t.Fatalf(`%s: Validate("") = %v, want ErrInvalidPath`, c.name, err)
+		}
+
+		if want := c.platform.ValidateComponent(""); fmt.Sprint(err) != fmt.Sprint(want) {
+			t.Errorf(`%s: Validate("") = %v, want the empty name's error: %v`, c.name, err, want)
+		}
+
+		if err = c.platform.Validate("/"); err != nil {
+			t.Errorf(`%s: Validate("/") = %v, want the root accepted`, c.name, err)
+		}
+	}
+
+	if err := pathcheck.Validate(""); !errors.Is(err, pathcheck.ErrInvalidPath) {
+		t.Errorf(`Validate("") = %v, want ErrInvalidPath`, err)
 	}
 }

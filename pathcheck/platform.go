@@ -16,7 +16,7 @@ type Platform interface {
 	// Validate validates a full path by checking each component.
 	// Returns an error if any component is invalid, including a "." or ".."
 	// component: validate a user's relative path in its absolute form (see the
-	// package documentation).
+	// package documentation). The empty path is no path, and an error.
 	Validate(path string) error
 
 	// ValidateComponent enforces the platform's restrictions on a single path
@@ -46,13 +46,14 @@ func Linux() Platform {
 	return platform{name: "linux", socketMax: socketPathMaxLinux}
 }
 
-// Darwin returns the macOS platform. It refuses a name that is not valid UTF-8,
-// or that holds a code point unassigned in Unicode 9.0: the APFS rule Apple
-// documents, kept at the version it documents. It refuses a name that holds
-// more than 28 combining marks in a row too, U+0344, U+0F73, U+0F75 and
-// U+0F81 counting for two: APFS refuses a name in which a character and the
-// marks after it decompose to more than 32 code points, and 28 is under that
-// after any character. A mark is a code point of Unicode's category M.
+// Darwin returns the macOS platform. It counts a name's length as APFS does,
+// in UTF-16 code units of the name as given. It refuses a name that is not
+// valid UTF-8, or that holds a code point unassigned in Unicode 9.0: the APFS
+// rule Apple documents, kept at the version it documents. It refuses a name
+// that holds more than 28 combining marks in a row too, U+0344, U+0F73, U+0F75
+// and U+0F81 counting for two: APFS refuses a name in which a character and
+// the marks after it decompose to more than 32 code points, and 28 is under
+// that after any character. A mark is a code point of Unicode's category M.
 //
 //nolint:iface // opaque: the sealed interface is the API, as crypto/ecdh's curves are
 func Darwin() Platform {
@@ -179,22 +180,23 @@ func isASCIILetter(char byte) bool {
 	return (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z')
 }
 
-// componentLength counts as the platform does: Windows in UTF-16 code units.
+// componentLength counts as the platform's filesystems do: Linux in bytes,
+// Darwin and Windows in UTF-16 code units, of the name as given.
 func (p platform) componentLength(component string) int {
-	if p.name == "windows" {
-		return len(utf16.Encode([]rune(component)))
+	if p.name == "linux" {
+		return len(component)
 	}
 
-	return len(component)
+	return len(utf16.Encode([]rune(component)))
 }
 
 // lengthUnit names what componentLength counts.
 func (p platform) lengthUnit() string {
-	if p.name == "windows" {
-		return "UTF-16 code units"
+	if p.name == "linux" {
+		return "bytes"
 	}
 
-	return "bytes"
+	return "UTF-16 code units"
 }
 
 func (p platform) validateSpecific(component string) error {

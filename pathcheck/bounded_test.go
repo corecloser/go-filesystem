@@ -70,7 +70,10 @@ func runAtoms() []string {
 // deviceAtoms are Windows' device names, with each variant the contract names
 // and their nearest neighbours that are not devices.
 func deviceAtoms() []string {
-	atoms := []string{"con", "CON", "Con", "prn", "aux", "nul", "NUL", "co", "cons", "conx"}
+	atoms := []string{
+		"con", "CON", "Con", "prn", "aux", "nul", "NUL", "co", "cons", "conx",
+		"conin$", "CONIN$", "conout$", "ConOut$", "conin", "conout", "con$",
+	}
 
 	for _, prefix := range []string{"com", "LPT"} {
 		for _, digit := range []string{"0", "1", "5", "9", "10", "¹", "²", "³", "⁴", "x"} {
@@ -134,7 +137,8 @@ func checkSocket(t *testing.T, c contract, path string) {
 }
 
 // TestBoundedComponents: every name of up to three atoms, and every device
-// name alone, followed by each atom, and with an extension.
+// name alone, followed by each atom, and before an extension, each atom
+// between the two once and twice.
 func TestBoundedComponents(t *testing.T) {
 	t.Parallel()
 
@@ -159,6 +163,8 @@ func TestBoundedComponents(t *testing.T) {
 			for _, atom := range append([]string{""}, alphabet...) {
 				checkComponent(t, c, device+atom)
 				checkComponent(t, c, device+atom+"txt")
+				checkComponent(t, c, device+atom+".txt")
+				checkComponent(t, c, device+atom+atom+".txt")
 			}
 		}
 	}
@@ -211,7 +217,7 @@ func TestBoundedLengths(t *testing.T) {
 					for _, count := range []int{limit/size - 1, limit / size, limit/size + 1} {
 						name := strings.Repeat(atom, count)
 						checkComponent(t, c, name)
-						checkComponent(t, c, name+strings.Repeat("a", max(0, limit-len(name))))
+						checkComponent(t, c, name+strings.Repeat("a", max(0, limit-count*size)))
 					}
 				}
 			}
@@ -266,23 +272,21 @@ func TestBoundedSockets(t *testing.T) {
 
 // TestTooLongSaysWhatItCounted: the length error carries the count and the
 // unit the platform counts in: the same 300 two-byte runes are 600 bytes to
-// Linux and 300 UTF-16 code units to Windows.
+// Linux and 300 UTF-16 code units to Darwin and Windows.
 func TestTooLongSaysWhatItCounted(t *testing.T) {
 	t.Parallel()
 
 	name := strings.Repeat("é", 300)
 
-	for platform, want := range map[string]string{"linux": "600 bytes, at most 255", "windows": "300 UTF-16 code units, at most 255"} {
-		var err error
+	for _, c := range contracts() {
+		want := map[string]string{
+			"linux":   "600 bytes, at most 255",
+			"darwin":  "300 UTF-16 code units, at most 255",
+			"windows": "300 UTF-16 code units, at most 255",
+		}[c.name]
 
-		if platform == "linux" {
-			err = pathcheck.Linux().ValidateComponent(name)
-		} else {
-			err = pathcheck.Windows().ValidateComponent(name)
-		}
-
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s: ValidateComponent = %v, want it to say %q", platform, err, want)
+		if err := c.platform.ValidateComponent(name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: ValidateComponent = %v, want it to say %q", c.name, err, want)
 		}
 	}
 }

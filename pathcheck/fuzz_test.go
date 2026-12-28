@@ -104,6 +104,41 @@ func TestNativeTakesItsLongestRuns(t *testing.T) {
 	}
 }
 
+// TestNativeTakesItsLongestNames: the host counts a name's length as
+// pathcheck does. It creates the longest name pathcheck accepts of characters
+// of one, two, three and four bytes, a letter filling what a wider one leaves,
+// and refuses that name one letter longer. None of these characters has a
+// decomposition, which a filesystem that normalizes names counts instead.
+func TestNativeTakesItsLongestNames(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, wide := range []string{"a", "ø", "あ", "😀"} {
+		name := ""
+
+		for _, char := range []string{wide, "a"} {
+			for pathcheck.Native().ValidateComponent(name+char) == nil {
+				name += char
+			}
+		}
+
+		create(t, dir, name)
+
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("removing %q: %v", name, err)
+		}
+
+		file, err := os.OpenFile(filepath.Join(dir, name+"a"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = file.Close()
+
+			t.Fatalf("the host creates a name one letter longer than the longest pathcheck accepts of %q, %d bytes",
+				wide, len(name))
+		}
+	}
+}
+
 // create makes name in dir, an empty directory, as a regular file the
 // directory then lists under exactly that name.
 func create(t *testing.T, dir, name string) {

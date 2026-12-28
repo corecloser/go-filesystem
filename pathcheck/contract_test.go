@@ -48,7 +48,9 @@ func linuxName(name string) bool {
 	return pathcheckName(name) && len(name) <= 255 && !strings.ContainsAny(name, "/\x00")
 }
 
-// darwinName: NAME_MAX is 255 bytes (xnu bsd/sys/syslimits.h); APFS "accepts
+// darwinName: a name holds any character but "/" and NUL, and at most 255
+// UTF-16 code units, counted in the name as given: what APFS creates, and
+// what TestNativeTakesItsLongestNames holds a macOS host to. APFS "accepts
 // only valid UTF-8 encoded filenames for creation" and "doesn't allow files to
 // be created with filenames that contain unassigned codepoints in the Unicode
 // 9.0 standard" (Apple, APFS FAQ, 2018-06-04). APFS refuses, too, a name in
@@ -57,7 +59,11 @@ func linuxName(name string) bool {
 // kNCFStreamSafeBufMax, 32 in bsd/sys/unicode.h). pathcheck holds a name under
 // that without decomposing it (Platform docs): at most 28 marks in a row.
 func darwinName(name string) bool {
-	if !linuxName(name) || !utf8.ValidString(name) {
+	if !pathcheckName(name) || strings.ContainsAny(name, "/\x00") || !utf8.ValidString(name) {
+		return false
+	}
+
+	if len(utf16.Encode([]rune(name))) > 255 {
 		return false
 	}
 
@@ -97,8 +103,13 @@ func countAny(s, chars string) int {
 // Path Length Limitation"): at most 255 characters, UTF-16 code units to the
 // Win32 API; none of < > : " / \ | ? *, NUL or 1-31; no trailing space or
 // period; not CON, PRN, AUX, NUL, COM1-9, COM¹²³, LPT1-9 or LPT¹²³, alone or
-// "followed immediately by an extension". pathcheck adds valid UTF-8: a name
-// that is not cannot be stored as itself.
+// "followed immediately by an extension". Nor CONIN$ or CONOUT$, which open
+// the console as CON does (CreateFileW, "Consoles"; Go's
+// internal/filepathlite, isReservedBaseName), and spaces between a device's
+// name and its extension do not count ("Trailing spaces in the last path
+// element are ignored", Go's isReservedName; Python's ntpath.isreserved,
+// "nul .txt"). pathcheck adds valid UTF-8: a name that is not cannot be
+// stored as itself.
 func windowsName(name string) bool {
 	if !pathcheckName(name) || !utf8.ValidString(name) || len(utf16.Encode([]rune(name))) > 255 {
 		return false
@@ -113,6 +124,8 @@ func windowsName(name string) bool {
 	}
 
 	base, _, _ := strings.Cut(name, ".")
+	base = strings.TrimRight(base, " ")
+
 	for _, device := range windowsDevices() {
 		if strings.EqualFold(base, device) {
 			return false
@@ -123,7 +136,7 @@ func windowsName(name string) bool {
 }
 
 func windowsDevices() []string {
-	devices := []string{"CON", "PRN", "AUX", "NUL"}
+	devices := []string{"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
 	for _, digit := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"} {
 		devices = append(devices, "COM"+digit, "LPT"+digit)
 	}
@@ -131,9 +144,14 @@ func windowsDevices() []string {
 	return devices
 }
 
-// posixPath: successive slashes resolve as one (POSIX pathname resolution), so
-// empty components are not names; every other component is one.
+// posixPath: "A null pathname shall not be successfully resolved", and
+// successive slashes resolve as one (POSIX pathname resolution), so empty
+// components are not names; every other component is one.
 func posixPath(path string, name func(string) bool) bool {
+	if path == "" {
+		return false
+	}
+
 	for component := range strings.SplitSeq(path, "/") {
 		if component != "" && !name(component) {
 			return false
@@ -152,8 +170,13 @@ func posixPath(path string, name func(string) bool) bool {
 //     separates, nothing collapses, and the path names a drive's root
 //     (`\\?\C:\`; `\\?\C:` is the volume) or a share (`\\?\UNC\server\share`);
 //   - a device path (`\\.\`, any other `\\?\`) is no filesystem entry, and is
-//     refused for its "." or "?" component.
+//     refused for its "." or "?" component;
+//   - the empty string is no path (pathcheck's Platform docs).
 func windowsPath(path string) bool {
+	if path == "" {
+		return false
+	}
+
 	if rest, ok := strings.CutPrefix(path, `\\?\`); ok {
 		switch {
 		case len(rest) >= 3 && isLetter(rest[0]) && rest[1] == ':' && rest[2] == '\\':

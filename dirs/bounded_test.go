@@ -231,6 +231,41 @@ func TestFor(t *testing.T) {
 	}
 }
 
+// TestRuntimeOfALongName: the longest name For takes has no room for the
+// user's id. Where Runtime is <name>-<uid>, it is pathcheck's error for that
+// component, and no path; in a directory of the user's own, it is <name>.
+//
+//nolint:paralleltest // sets the process's environment
+func TestRuntimeOfALongName(t *testing.T) {
+	name := strings.Repeat("n", 255)
+
+	app, err := dirs.For(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+
+	for state, value := range map[string]*string{"a directory of the user's own": &root, "none": nil} {
+		t.Run(state, func(t *testing.T) {
+			for _, variable := range []string{"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"} {
+				set(t, variable, value)
+			}
+
+			want := expected(name)["Runtime"]
+			got, err := app.Runtime()
+
+			switch {
+			case want.missing && (got != "" || !errors.Is(err, pathcheck.ErrInvalidPath)):
+				t.Errorf("Runtime = %q, %v; want pathcheck.ErrInvalidPath: the name has no room for the user's id",
+					got, err)
+			case !want.missing && (err != nil || got != want.path):
+				t.Errorf("Runtime = %q, %v; want %q", got, err, want.path)
+			}
+		})
+	}
+}
+
 // TestZeroApp: the App that For did not make has no directory, though the
 // environment has a place for each.
 //

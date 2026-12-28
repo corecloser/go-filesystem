@@ -41,10 +41,11 @@ type App struct {
 
 // For returns the App of the application called name, which names each of
 // its directories: it is their last component, but for Cache on Windows,
-// <name>\cache, for Logs off macOS, <name>/log, and for Runtime in a temporary
-// directory every user shares, <name>-<uid>. A name that is not a path
-// component the platform takes, as pathcheck.ValidateComponent holds it, is
-// that function's error.
+// <name>\cache, for Logs off macOS, <name>/log, and for Runtime where the
+// environment names no directory of the user's own, <name>-<uid>: Runtime is
+// then an error for a name too long to carry the uid. A name that is not a
+// path component the platform takes, as pathcheck.ValidateComponent holds it,
+// is that function's error.
 func For(name string) (App, error) {
 	if err := pathcheck.ValidateComponent(name); err != nil {
 		return App{}, fmt.Errorf("dirs: application name %q: %w", name, err)
@@ -181,7 +182,9 @@ func (a App) Logs() (string, error) {
 // user's own; without that variable, <name>-<uid> in /tmp.
 // On Windows: <name> in the user's temporary directory.
 //
-// A temporary directory the environment gives as a relative path is an error.
+// A temporary directory the environment gives as a relative path is an error,
+// and so is a <name>-<uid> that is not a path component the platform takes,
+// as pathcheck.ValidateComponent holds it: a name too long to carry the uid.
 //
 // <name>-<uid> is a name of the user's own in a directory every user shares,
 // where another user can still make it first. Every process that uses it
@@ -210,14 +213,20 @@ func (a App) Runtime() (string, error) {
 // shared is the application's directory in a temporary directory every user
 // shares: one component, so that the path returned is the entry to check
 // there, and the user's by its name, or the second user of an application
-// finds the first one's directory at their own path.
+// finds the first one's directory at their own path. The name For took is a
+// component alone, and with the uid after it may be too long for one.
 func (a App) shared() (string, error) {
 	dir, err := a.within(temporary())
 	if err != nil {
 		return "", err
 	}
 
-	return dir + "-" + strconv.Itoa(os.Geteuid()), nil
+	uid := "-" + strconv.Itoa(os.Geteuid())
+	if err = pathcheck.ValidateComponent(a.name + uid); err != nil {
+		return "", fmt.Errorf("dirs: runtime directory name %q: %w", a.name+uid, err)
+	}
+
+	return dir + uid, nil
 }
 
 // temporary is os.TempDir, refused when the environment makes it a relative

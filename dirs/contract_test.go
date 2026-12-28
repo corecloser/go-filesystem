@@ -29,9 +29,11 @@ package dirs_test
 //     "log" directory inside the application's state.
 //   - Every directory is the application's own: its last component is the
 //     application's name, but for the cache on Windows, for the logs off
-//     macOS, and for runtime files
-//     in a temporary directory every user shares, where the user's id
-//     follows the name: one component, the entry its creator checks.
+//     macOS, and for runtime files where the environment names no directory
+//     of the user's own: there the user's id follows the name, in a
+//     temporary directory every user shares: one component, the entry its
+//     creator checks. A name too long to carry the id has no runtime
+//     directory there: the two make no component, as pathcheck holds one.
 //   - A directory that needs the home directory, which is os.UserHomeDir's,
 //     or on Windows %APPDATA%, is an error without it; one that does not is
 //     not.
@@ -49,6 +51,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+
+	"go.farcloser.world/filesystem/pathcheck"
 )
 
 // homeVariable is the variable the platform reads the home directory from.
@@ -105,9 +109,15 @@ func temporary() place {
 }
 
 // shared is the application's place in a temporary directory every user
-// shares: its name and the user's id, one component.
+// shares: its name and the user's id, one component, and no place when the
+// two make none.
 func shared(app string) place {
-	return under(temporary(), app+"-"+strconv.Itoa(os.Geteuid()))
+	name := app + "-" + strconv.Itoa(os.Geteuid())
+	if pathcheck.ValidateComponent(name) != nil {
+		return place{missing: true}
+	}
+
+	return under(temporary(), name)
 }
 
 // xdgOr is the XDG variable's value when it is an absolute path, otherwise

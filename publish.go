@@ -27,6 +27,10 @@ var errNotRegular = errors.New("not a regular file")
 // are as they were. When the flush of a directory fails, it fails with name
 // already holding the file.
 //
+// A source that is another name of the file name holds, a hard link to it,
+// is published as the system renames one: on Unix that rename does nothing
+// and succeeds, and the source stays.
+//
 // source is a regular file. A symbolic link, a directory, a FIFO and any
 // other are refused before anything is opened, and so is a name that names
 // another file by the time it is open. Publish makes no file: source keeps

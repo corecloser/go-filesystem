@@ -413,3 +413,44 @@ func TestSymbolicLink(t *testing.T) {
 		t.Errorf("what the link pointed to holds %q, want it left as it was", got.data)
 	}
 }
+
+// TestHardLink: a name that has a hard link becomes the file written, a new
+// one, and the link keeps the old file with the old content.
+func TestHardLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path, link := filepath.Join(dir, "target"), filepath.Join(dir, "link")
+
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Link(path, link); err != nil {
+		t.Skipf("no hard link here: %v", err)
+	}
+
+	kept := take(link)
+
+	was, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = filesystem.WriteFile(path, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := take(path); string(got.data) != "new" {
+		t.Errorf("the name holds %q, want what was written", got.data)
+	}
+
+	is, err := os.Lstat(link)
+	if err != nil || !os.SameFile(was, is) || !take(link).equal(kept) {
+		t.Errorf("the link holds %q, mode %v, want the old file as it was: %v", take(link).data, take(link).mode, err)
+	}
+
+	if named, statErr := os.Lstat(path); statErr != nil || os.SameFile(named, is) {
+		t.Errorf("the name and its link are one file still: %v", statErr)
+	}
+}

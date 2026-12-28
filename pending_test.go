@@ -2,7 +2,9 @@ package filesystem_test
 
 // The contract of a Pending, from its documentation and Create's:
 //   - Create makes one temporary file beside the name, empty, with the mode
-//     asked for less the umask, and fails where the directory takes none;
+//     asked for less the umask, and fails where the directory takes none; it
+//     is named ".tmp-", the name and a number, and ".tmp-" and a number when
+//     the name is too long to carry both;
 //   - until Commit the name holds what it held, whatever was written;
 //   - Commit ends as a WriteFile of what was written ends (contract_test.go),
 //     however it was written: by Write, in one piece or in several, or by
@@ -21,9 +23,11 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -253,6 +257,54 @@ func TestAPendingIsOverOnce(t *testing.T) {
 		}
 
 		over(t, committed, dir, "after Commit")
+	}
+}
+
+// TestTheTemporaryFilesName: from Create until it is ended, a Pending has
+// one file beside its name, named ".tmp-", the name and a number; ".tmp-" and
+// a number for a name of more than 240 bytes, which a name of 255 has no room
+// for.
+func TestTheTemporaryFilesName(t *testing.T) {
+	t.Parallel()
+
+	for ending, end := range map[string]func(*filesystem.Pending) error{
+		"Commit":  (*filesystem.Pending).Commit,
+		"Discard": (*filesystem.Pending).Discard,
+	} {
+		for _, named := range []struct {
+			length int
+			after  bool // whether the temporary file is named after it
+		}{{6, true}, {240, true}, {241, false}, {255, false}} {
+			dir := t.TempDir()
+			name := strings.Repeat("n", named.length)
+
+			prefix, want := ".tmp-", `".tmp-" and a number`
+			if named.after {
+				prefix, want = prefix+name, `".tmp-", the name and a number`
+			}
+
+			pending, err := filesystem.Create(filepath.Join(dir, name), 0o644)
+			if err != nil {
+				t.Fatalf("a name of %d bytes: %v", named.length, err)
+			}
+
+			beside := slices.Collect(maps.Keys(entries(dir)))
+
+			if err = end(pending); err != nil {
+				t.Fatalf("a name of %d bytes: %s: %v", named.length, ending, err)
+			}
+
+			if len(beside) != 1 {
+				t.Fatalf("a name of %d bytes: before %s its directory held %v, want one temporary file",
+					named.length, ending, beside)
+			}
+
+			number, found := strings.CutPrefix(beside[0], prefix)
+			if _, err = strconv.ParseUint(number, 10, 32); !found || err != nil {
+				t.Errorf("a name of %d bytes: before %s its temporary file was named %s, want %s",
+					named.length, ending, beside[0], want)
+			}
+		}
 	}
 }
 

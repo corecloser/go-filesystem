@@ -62,8 +62,8 @@ return pending.Commit()
 - `Discard` removes the temporary file, and does nothing after `Commit`:
   defer it.
 - A process that ends before `Commit` leaves the name as it was, and the
-  temporary file beside it, named `.tmp-` and the name and a number: nothing
-  here removes it.
+  temporary file beside it, named `.tmp-`, the name and a number, or `.tmp-`
+  and a number when the name is too long for both: nothing here removes it.
 - A `Pending` gives no access to its file: content that needs a path, or to
   be written out of order, is written by the caller and published.
 

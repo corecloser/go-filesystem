@@ -54,12 +54,12 @@ func unbounded(take func(context.Context, string) (*flock.Lock, error)) func(str
 
 // newLockFile makes a lock file in a directory of its own, and returns its
 // path.
-func newLockFile(t *testing.T) string {
-	t.Helper()
+func newLockFile(tb testing.TB) string {
+	tb.Helper()
 
-	path := filepath.Join(t.TempDir(), "lock")
+	path := filepath.Join(tb.TempDir(), "lock")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	return path

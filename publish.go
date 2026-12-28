@@ -38,7 +38,9 @@ var errNotRegular = errors.New("not a regular file")
 //
 // source is opened to be flushed, for reading, and on Windows for writing:
 // one the process may not open so is not published. On Windows it is renamed
-// while others hold it open, when they opened it through xos.
+// while others hold it open, when they opened it through xos. A name that
+// holds a read-only file is not replaced on Windows: the rename is refused, as
+// os.Rename over it is, and the name keeps the old file.
 //
 // The error is the one the failing step gave, as os gives it.
 func Publish(source, name string) error {

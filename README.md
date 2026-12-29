@@ -176,4 +176,4 @@ It says nothing about where a path points: keeping a path under a directory is
 ## Developing
 
 Every workflow runs through `just`: `just lint`, `just test`, `just fix`;
-`just --list` shows the rest. The contributor rules are in `AGENTS.md`.
+`just --list` shows the rest.

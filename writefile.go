@@ -38,7 +38,8 @@ import (
 // target's would not be.
 //
 // It replaces a file that readers hold open, on Windows too when they opened
-// it through xos.
+// it through xos. On Windows it does not replace a file that is read-only: the
+// rename is refused, as os.Rename over it is, and the name keeps the old file.
 //
 // The data is flushed before the rename and the directory after it, so that a
 // write that returned survives a crash. Only the data is flushed on Windows,

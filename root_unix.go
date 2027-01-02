@@ -2,7 +2,11 @@
 
 package filesystem
 
-import "os"
+import (
+	"os"
+
+	"go.farcloser.world/xos"
+)
 
 // openRoot opens a directory a file of a mode is to be written in, dir as
 // filepath.Split gives it, or returns nil where the file is to go by its
@@ -16,7 +20,7 @@ func openRoot(dir string, perm os.FileMode) *os.Root {
 
 	// As "dir/.", which the system refuses for what is no directory before
 	// it opens it: the open of a FIFO waits for whoever writes to it.
-	root, err := os.OpenRoot(dir + ".")
+	root, err := xos.OpenRoot(dir + ".")
 	if err != nil {
 		return nil
 	}

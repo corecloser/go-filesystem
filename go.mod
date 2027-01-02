@@ -3,6 +3,6 @@ module go.farcloser.world/filesystem
 go 1.27.0
 
 require (
-	go.farcloser.world/xos v1.0.0-rc.3
+	go.farcloser.world/xos v1.0.0-rc.4
 	golang.org/x/sys v0.51.0
 )
